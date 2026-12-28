@@ -768,14 +768,18 @@ impl BlockEntityPart for BotanyPotPart {
             None
         };
         if let Some(slot_idx) = target_slot {
+            // `ItemStack::count` is `NonZeroU32`, so `set_count(0)` fails silently and
+            // returning `Flow::Cancel` would duplicate a single item. Only intercept stacks
+            // with count > 1 (where decrementing succeeds) and let Horizon's own
+            // `quickMoveStack` move a single item without duplication.
+            if event.stack.count() <= 1 {
+                return Flow::Continue;
+            }
             let mut single = event.stack.clone();
-            if single.set_count(1).is_ok() {
+            if single.set_count(1).is_ok()
+                && event.stack.set_count(event.stack.count() - 1).is_ok()
+            {
                 event.entity.items[slot_idx] = Some(single);
-                if event.stack.count() <= 1 {
-                    let _ = event.stack.set_count(0);
-                } else {
-                    let _ = event.stack.set_count(event.stack.count() - 1);
-                }
                 return Flow::Cancel;
             }
         }
