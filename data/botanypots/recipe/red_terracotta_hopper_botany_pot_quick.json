@@ -1,0 +1,25 @@
+{
+  "type": "minecraft:crafting_shaped",
+  "category": "misc",
+  "group": "botanypots:quick_hopper_pot",
+  "pattern": [
+    "MHM",
+    "MPM",
+    " M "
+  ],
+  "key": {
+    "M": {
+      "item": "minecraft:red_terracotta"
+    },
+    "P": {
+      "item": "minecraft:flower_pot"
+    },
+    "H": {
+      "item": "minecraft:hopper"
+    }
+  },
+  "result": {
+    "id": "botanypots:red_terracotta_hopper_botany_pot",
+    "count": 1
+  }
+}

@@ -1,0 +1,8 @@
+# Build artifacts and fetched SDK
+/target/
+/.horizon/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.swp

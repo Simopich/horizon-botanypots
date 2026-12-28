@@ -1,0 +1,23 @@
+# Horizon mod manifest — Botany Pots (LGPL-2.1-only port)
+# Dual-target: uses pure `horizon-mod-api` (no OS/FFI crates, no `[[native.mixin]]`)
+# so the same crate builds for Desktop (Windows/Linux/macOS, wasm or native),
+# Android (ARM64/Vulkan), and best-effort static-linked iOS (ARM64/Metal).
+id = "botanypots"
+name = "Botany Pots"
+version = "0.1.0"
+description = "Faithful Rust/Horizon port of Botany Pots 21.1.44 (LGPL-2.1-only): all 183 pot variants (basic, hopper, waxed), 51 vanilla soils, 73 vanilla crops, 6 pot interactions, bone meal fertilizer, comparator signal, and gameplay config."
+authors = ["Darkhax", "Simopich"]
+license = "LGPL-2.1-only"
+api = "0.2"
+side = "server"
+capabilities = ["registries"]
+
+[ported_from]
+id = "botanypots"
+version = "21.1.44"
+license = "LGPL-2.1-only"
+url = "https://github.com/Darkhax-Minecraft/BotanyPots"
+
+[wasm]
+sha512 = "70620e90164ff26f03cced475c32a8b03c469ad418d42b428c48b676516daf13277bc49b1fd8f98851c8166138662e345fbab92e5388e113e64c443dc027547d"
+toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"
