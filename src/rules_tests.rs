@@ -218,3 +218,69 @@ fn comparator_bounds() {
     assert_eq!(comparator_level(1200.0, 1200), 15);
     assert_eq!(comparator_level(1500.0, 1200), 15);
 }
+
+#[test]
+fn renderer_gui_efficiency_and_drops_v02() {
+    use crate::catalog::crop_block_display_id_from_seed;
+    use crate::rules::{
+        SoilDisplay, crop_block_display, crop_render_scale, extra_harvest_drops,
+        gui_slot_positions, parse_efficiency_level_from_nbt_debug, resolve_soil_display,
+        visual_growth_stage,
+    };
+
+    // Visual growth stage quantization (0..=8)
+    assert_eq!(visual_growth_stage(0.0, 1200, false), 0);
+    assert_eq!(visual_growth_stage(600.0, 1200, false), 4);
+    assert_eq!(visual_growth_stage(1200.0, 1200, false), 8);
+    assert_eq!(visual_growth_stage(0.0, 1200, true), 8);
+
+    // 3D soil resolution (buckets -> fluid boxes)
+    assert_eq!(
+        resolve_soil_display("minecraft:water_bucket"),
+        SoilDisplay::Fluid("minecraft:water", Some(0xFF3F_76E4))
+    );
+    assert_eq!(
+        resolve_soil_display("minecraft:lava_bucket"),
+        SoilDisplay::Fluid("minecraft:lava", None)
+    );
+    assert_eq!(
+        resolve_soil_display("minecraft:powder_snow_bucket"),
+        SoilDisplay::Block("minecraft:powder_snow")
+    );
+    assert_eq!(
+        resolve_soil_display("minecraft:farmland"),
+        SoilDisplay::Block("minecraft:farmland")
+    );
+
+    // Crop 3D block & age mapping + scale
+    assert_eq!(crop_block_display_id_from_seed("minecraft:wheat_seeds"), "wheat");
+    assert_eq!(crop_block_display_id_from_seed("minecraft:melon_seeds"), "melon");
+    assert_eq!(crop_block_display_id_from_seed("minecraft:pumpkin_seeds"), "pumpkin");
+    assert_eq!(crop_block_display("wheat"), ("minecraft:wheat".to_owned(), Some(7)));
+    assert_eq!(crop_block_display("beetroots"), ("minecraft:beetroots".to_owned(), Some(3)));
+    assert!((crop_render_scale(0.0) - 0.24).abs() < 1e-6);
+    assert!((crop_render_scale(1.0) - 0.72).abs() < 1e-6);
+
+    // Multi-drop iconic crops
+    assert_eq!(extra_harvest_drops("wheat"), &[("minecraft:wheat_seeds", 1)]);
+    assert_eq!(extra_harvest_drops("melon"), &[("minecraft:melon_slice", 2)]);
+
+    // Efficiency level parsing from NBT debug text
+    assert_eq!(parse_efficiency_level_from_nbt_debug("{}"), 0);
+    assert_eq!(
+        parse_efficiency_level_from_nbt_debug("{\"minecraft:efficiency\": Int(5)}"),
+        5
+    );
+
+    // Exact BotanyPotMenu.java slot layout
+    let basic_slots = gui_slot_positions(false);
+    assert_eq!(basic_slots[0], Some([80.0, 48.0]));
+    assert_eq!(basic_slots[1], Some([80.0, 22.0]));
+    assert_eq!(basic_slots[2], None);
+    let hopper_slots = gui_slot_positions(true);
+    assert_eq!(hopper_slots[0], Some([44.0, 48.0]));
+    assert_eq!(hopper_slots[1], Some([44.0, 22.0]));
+    assert_eq!(hopper_slots[2], Some([18.0, 35.0]));
+    assert_eq!(hopper_slots[3], Some([80.0, 17.0]));
+    assert_eq!(hopper_slots[14], Some([134.0, 53.0]));
+}

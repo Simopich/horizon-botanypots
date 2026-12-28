@@ -1,36 +1,62 @@
-//! Horizon runtime adapter (`BlockPart` + `BlockEntityPart`) for Botany Pots.
+//! Full Horizon runtime adapter (`BlockPart` + `BlockEntityPart`) for Botany Pots.
 //!
-//! Uses only pure `horizon-mod-api` calls:
-//! - zero OS/FFI crates, zero `[[native.mixin]]`
-//! - identical source compiles for Desktop (native & wasm32), Android, and static-linked iOS
-//! - touch-friendly right-click interaction (no required keybinds!)
+//! Features implemented:
+//! - Full 15-slot GUI (`screen`, `screen_draw`, `screen_tooltip`, `menu_quick_move`, `can_place_item`)
+//!   matching `BotanyPotMenu.java` slot coordinates pixel-for-pixel
+//! - Full 3D in-world `BlockEntityRenderer` (`block_entity_submit` + `block_entity_render_bounding_box`
+//!   + `block_entity_update_tag`): renders real soil block / water & lava `fluid_box` + growing crop
+//!     scaled smoothly by progress with real `age` state properties & GPU `keep()` caching
+//! - Full Hopper automation: auto-harvest into slots 3..15 + downward `ITEMS` export in `block_entity_tick_post`
+//! - Exact bone meal particles (`level_event(2011)`) + sounds + multi-drop harvest + efficiency level parsing
+//! - Pure `horizon-mod-api` (Desktop native/wasm, Android ARM64/Vulkan, best-effort iOS ARM64/Metal)
 
 use std::sync::RwLock;
 
 use mod_api::{
-    AnalogOutputEvent, BlockEntityPart, BlockEntityTickEvent, BlockEntityTickReply,
-    BlockEntityTicksEvent, BlockPart, GameMode, Hand, Host, Identifier, InteractionResult, ItemKey,
-    ItemStack, LevelHost, PlayerRef, ServerHost, SoundSource, Text, UseItemOnEvent,
+    AnalogOutputEvent, BlockEntityPart, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
+    BlockEntityTickEvent, BlockEntityTickPostEvent, BlockEntityTickReply, BlockEntityTicksEvent,
+    BlockEntityUpdateTagEvent, BlockPart, CanPlaceItemEvent, ClientHost, Compound, Direction, Flow,
+    FluidBoxOptions, FluidStack, GameMode, Hand, Host, ITEMS, Identifier, InteractionResult,
+    ItemDisplayContext, ItemKey, ItemStack, LevelHost, MenuQuickMoveEvent, PlayerRef, Screen,
+    ScreenDrawEvent, ScreenEvent, ScreenTooltipEvent, ServerHost, SoundSource, Tag, UseItemOnEvent,
+    move_resources,
 };
 
 use crate::catalog::{
-    POT_BLOCK_PATHS, crop_accepts_soil, find_crop_by_seed, find_interaction, find_soil,
+    POT_BLOCK_PATHS, crop_accepts_soil, crop_block_display_id_from_seed, find_crop_by_seed,
+    find_interaction, find_soil,
 };
 use crate::config::GameplayConfig;
 use crate::rules::{
     BONE_MEAL_MAX_TICKS, BONE_MEAL_MIN_TICKS, DEFAULT_BONEMEAL_COOLDOWN, PotState, PotType,
-    SEED_SLOT, SLOT_COUNT, SOIL_SLOT, STORAGE_START, TOOL_SLOT, apply_fertilizer_growth,
-    determine_roll_count, required_growth_ticks, total_yield,
+    SEED_SLOT, SLOT_COUNT, SOIL_SLOT, STORAGE_START, SoilDisplay, TOOL_SLOT,
+    apply_fertilizer_growth, crop_block_display, crop_render_scale, determine_roll_count,
+    extra_harvest_drops, gui_slot_positions, parse_efficiency_level_from_nbt_debug,
+    required_growth_ticks, resolve_soil_display, total_yield, visual_growth_stage,
 };
 
-/// Data-slot indices stored inside `ModBlockEntityFields::data`.
+/// Data-slot indices stored inside `ModBlockEntityFields::data` and synced to the GUI screen.
 const DATA_GROWTH: usize = 0;
 const DATA_REQUIRED: usize = 1;
 const DATA_COMPARATOR: usize = 2;
 const DATA_GROW_COOLDOWN: usize = 3;
 const DATA_EXPORT_COOLDOWN: usize = 4;
 const DATA_BONEMEAL_COOLDOWN: usize = 5;
-const DATA_LEN: usize = 6;
+const DATA_VISUAL_STAGE: usize = 6;
+const DATA_LEN: usize = 7;
+
+/// NBT keys sent via `block_entity_update_tag` for the 3D `BlockEntityRenderer`.
+const NBT_SOIL: &str = "bp_soil";
+const NBT_CROP: &str = "bp_crop";
+const NBT_GROWTH: &str = "bp_growth";
+const NBT_REQUIRED: &str = "bp_required";
+
+/// Progress bar geometry in GUI pixels (matches `BotanyPotScreen`).
+const BAR_X_HOPPER: f32 = 64.0;
+const BAR_X_BASIC: f32 = 104.0;
+const BAR_Y: f32 = 22.0;
+const BAR_W: f32 = 8.0;
+const BAR_H: f32 = 42.0;
 
 /// Live gameplay configuration updated by `config_loading` / `config_reloading`.
 static LIVE_CONFIG: RwLock<Option<GameplayConfig>> = RwLock::new(None);
@@ -92,7 +118,7 @@ impl BotanyPotPart {
         }
     }
 
-    fn write_pot_state(data: &mut [i32], state: &PotState, required: i32) {
+    fn write_pot_state(data: &mut [i32], state: &PotState, required: i32, stage: i32) {
         if data.len() < DATA_LEN {
             return;
         }
@@ -106,9 +132,9 @@ impl BotanyPotPart {
         data[DATA_GROW_COOLDOWN] = state.grow_cooldown.max(0);
         data[DATA_EXPORT_COOLDOWN] = state.export_cooldown.max(0);
         data[DATA_BONEMEAL_COOLDOWN] = state.bonemeal_cooldown.max(0);
+        data[DATA_VISUAL_STAGE] = stage;
     }
 
-    /// Lightweight deterministic pseudo-random unit float derived from position and tick state.
     fn next_unit_rng(pos: [i32; 3], seed: i32) -> f32 {
         let mut x = (pos[0] as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15)
             ^ (pos[1] as u64).wrapping_mul(0xBF58_476D_1CE4_E5B9)
@@ -130,7 +156,6 @@ impl BotanyPotPart {
             return;
         };
         let max_stack = host.max_stack_size(key).unwrap_or(64);
-        // First merge into matching stacks
         for slot in items.iter_mut().skip(STORAGE_START) {
             if count == 0 {
                 break;
@@ -145,7 +170,6 @@ impl BotanyPotPart {
                 }
             }
         }
-        // Then fill empty storage slots
         for slot in items.iter_mut().skip(STORAGE_START) {
             if count == 0 {
                 break;
@@ -160,58 +184,32 @@ impl BotanyPotPart {
         }
     }
 
-    fn tool_efficiency_level(host: &dyn ServerHost, tool: Option<&ItemStack>) -> u32 {
+    fn is_harvest_tool(item_id: &str) -> bool {
+        item_id.ends_with("_hoe")
+            || item_id.ends_with("_axe")
+            || item_id.ends_with("_pickaxe")
+            || item_id.ends_with("_shovel")
+            || item_id.ends_with("_sword")
+            || item_id == "minecraft:shears"
+    }
+
+    fn tool_efficiency_level(host: &dyn Host, tool: Option<&ItemStack>) -> u32 {
         let Some(stack) = tool else {
             return 0;
         };
-        // Check enchantment presence safely via NBT without assuming extra crates.
         let nbt = format!("{:?}", stack.to_nbt(host));
-        let _ = host;
-        if nbt.contains("minecraft:efficiency") {
-            1
-        } else {
-            0
-        }
+        parse_efficiency_level_from_nbt_debug(&nbt)
     }
 
-    fn status_line(
-        host: &dyn ServerHost,
-        pot_type: PotType,
-        soil: Option<&str>,
-        seed: Option<&str>,
-        state: &PotState,
-        required: i32,
-    ) -> String {
-        let _ = host;
-        let kind = match pot_type {
-            PotType::Basic => "Botany Pot",
-            PotType::Hopper => "Hopper Botany Pot",
-            PotType::Waxed => "Waxed Botany Pot",
-        };
-        if pot_type.is_waxed() {
-            return format!(
-                "{kind} [display frozen] — soil: {}, crop: {}",
-                soil.unwrap_or("empty"),
-                seed.unwrap_or("empty")
-            );
+    fn maybe_damage_tool(tool_slot: &mut Option<ItemStack>, cfg: &GameplayConfig) {
+        if !cfg.damage_harvest_tool {
+            return;
         }
-        let pct = if required > 0 {
-            ((state.growth_time / required as f32) * 100.0).clamp(0.0, 100.0) as u32
-        } else {
-            0
+        let Some(stack) = tool_slot.as_mut() else {
+            return;
         };
-        let status = if required > 0 && state.growth_time >= required as f32 {
-            "READY".to_owned()
-        } else if soil.is_some() && seed.is_some() {
-            format!("{pct}% ({}/{required}t)", state.growth_time as i32)
-        } else {
-            "idle".to_owned()
-        };
-        format!(
-            "{kind} [{status}] — soil: {}, crop: {}",
-            soil.unwrap_or("empty"),
-            seed.unwrap_or("empty")
-        )
+        let new_dmg = stack.damage().saturating_add(1);
+        stack.set_damage(new_dmg);
     }
 
     fn set_player_hand(
@@ -245,14 +243,38 @@ impl BotanyPotPart {
             let _ = level.pop_resource(host, pos, stack);
         }
     }
+
+    fn nbt_str(nbt: &Compound, key: &str) -> Option<String> {
+        match nbt.get(&key.into()) {
+            Some(Tag::String(s)) => {
+                let val = s.to_string_lossy();
+                if val.is_empty() { None } else { Some(val) }
+            }
+            _ => None,
+        }
+    }
+
+    fn nbt_i32(nbt: &Compound, key: &str) -> i32 {
+        match nbt.get(&key.into()) {
+            Some(Tag::Int(n)) => *n,
+            _ => 0,
+        }
+    }
+
+    fn bar_rect(is_hopper: bool) -> [f32; 4] {
+        [
+            if is_hopper { BAR_X_HOPPER } else { BAR_X_BASIC },
+            BAR_Y,
+            BAR_W,
+            BAR_H,
+        ]
+    }
 }
 
 #[mod_api::horizon_part]
 impl BlockPart for BotanyPotPart {
-    fn analog_output(&self, level: &dyn LevelHost, event: &mut AnalogOutputEvent) {
-        let _ = level;
-        let _ = event;
-        // Comparator reads are updated via BE data slot DATA_COMPARATOR (0..=15).
+    fn analog_output(&self, _level: &dyn LevelHost, _event: &mut AnalogOutputEvent) {
+        // Comparator level is tracked in DATA_COMPARATOR (0..=15).
     }
 
     fn use_item_on(
@@ -271,9 +293,7 @@ impl BlockPart for BotanyPotPart {
         let cfg = current_config();
 
         let mut data = be.data_slots(host).unwrap_or_default();
-        if data.len() < DATA_LEN {
-            data.resize(DATA_LEN, 0);
-        }
+        Self::ensure_data(&mut data);
         let soil_stack = be.item_slot(host, SOIL_SLOT as u32).ok().flatten();
         let seed_stack = be.item_slot(host, SEED_SLOT as u32).ok().flatten();
         let tool_stack = be.item_slot(host, TOOL_SLOT as u32).ok().flatten();
@@ -303,10 +323,7 @@ impl BlockPart for BotanyPotPart {
         };
         let mut state = Self::pot_state_from_data(pot_type, &data);
 
-        let seal = host.transaction_open();
-        let tx = host.transaction_current();
-
-        // 1. Basic pot harvest by click when mature
+        // 1. Basic pot click-to-harvest when ready
         if pot_type == PotType::Basic
             && state.can_harvest(soil_def.is_some(), valid_pair, required)
         {
@@ -316,17 +333,19 @@ impl BlockPart for BotanyPotPart {
             let u = Self::next_unit_rng(pos, data[DATA_GROWTH]);
             let rolls = determine_roll_count(y, u);
             state.reset();
-            Self::write_pot_state(&mut data, &state, required);
-            host.transaction_close(&seal, true);
+            Self::write_pot_state(&mut data, &state, required, 0);
             let _ = be.set_data_slots(host, data);
             Self::spawn_drop(host, level, pos, crop.primary_drop, rolls);
+            for (extra_id, extra_n) in extra_harvest_drops(crop.id) {
+                Self::spawn_drop(host, level, pos, extra_id, extra_n.saturating_mul(rolls));
+            }
             let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
             level.play_sound(host, "minecraft:block.crop.break", at, SoundSource::Blocks, 0.8, 1.0);
             host.block_entity_sync(pos);
             return Some(InteractionResult::Success);
         }
 
-        // 2. Bone meal fertilizer (400..=600 ticks, capped at required - 20)
+        // 2. Bone meal fertilizer (400..=600 ticks, capped at required - 20) + real particles
         if !pot_type.is_waxed()
             && held_id.as_deref() == Some("minecraft:bone_meal")
             && valid_pair
@@ -342,8 +361,8 @@ impl BlockPart for BotanyPotPart {
             ) {
                 state.growth_time = new_gt;
                 state.bonemeal_cooldown = DEFAULT_BONEMEAL_COOLDOWN;
-                Self::write_pot_state(&mut data, &state, required);
-                host.transaction_close(&seal, true);
+                let stage = visual_growth_stage(state.growth_time, required, false);
+                Self::write_pot_state(&mut data, &state, required, stage);
                 let _ = be.set_data_slots(host, data);
                 if !is_creative
                     && let Some(hs) = held_stack
@@ -351,96 +370,48 @@ impl BlockPart for BotanyPotPart {
                     Self::set_player_hand(host, player, hand, hs.shrink(1));
                 }
                 let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
+                level.level_event(host, 2011, pos, 15);
                 level.play_sound(host, "minecraft:item.bone_meal.use", at, SoundSource::Blocks, 1.0, 1.0);
                 host.block_entity_sync(pos);
                 return Some(InteractionResult::Success);
             }
         }
 
-        // 3. Pot interactions (shovel/hoe/water_bucket/lava_bucket)
+        // 3. All 6 vanilla pot interactions (shovel / hoe / water_bucket / lava_bucket)
         if !pot_type.is_waxed()
             && let (Some(hid), Some(sid)) = (held_id.as_deref(), soil_id.as_deref())
             && let Some(inter) = find_interaction(hid, sid)
             && let Some(new_soil_key) = Self::lookup_item_key(host, inter.new_soil)
             && let Some(new_soil_stack) = ItemStack::new(new_soil_key, 1)
-            && let Some(tx_ref) = tx.as_ref()
         {
-            let _ = be.set_item_slot(host, tx_ref, SOIL_SLOT as u32, Some(new_soil_stack));
+            let seal = host.transaction_open();
+            if let Some(tx) = host.transaction_current() {
+                let _ = be.set_item_slot(host, &tx, SOIL_SLOT as u32, Some(new_soil_stack));
+                host.transaction_close(&seal, true);
+            } else {
+                host.transaction_close(&seal, false);
+            }
             state.reset();
-            Self::write_pot_state(&mut data, &state, 0);
-            host.transaction_close(&seal, true);
+            Self::write_pot_state(&mut data, &state, 0, 0);
             let _ = be.set_data_slots(host, data);
             if let Some(extra) = inter.extra_drop {
                 Self::spawn_drop(host, level, pos, extra, 1);
             }
+            let sound = if inter.held_is_shovel {
+                "minecraft:item.shovel.flatten"
+            } else if inter.held_is_hoe {
+                "minecraft:item.hoe.till"
+            } else {
+                "minecraft:block.fire.extinguish"
+            };
             let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
-            level.play_sound(host, "minecraft:item.hoe.till", at, SoundSource::Blocks, 0.9, 1.0);
+            level.play_sound(host, sound, at, SoundSource::Blocks, 0.9, 1.0);
             host.block_entity_sync(pos);
             return Some(InteractionResult::Success);
         }
 
-        // 4. Insert valid soil into slot 0 if empty
-        if !pot_type.is_waxed()
-            && soil_id.is_none()
-            && let Some(hid) = held_id.as_deref()
-            && find_soil(hid).is_some()
-            && let Some(hs) = held_stack.clone()
-            && let Some(key) = Self::lookup_item_key(host, hid)
-            && let Some(one) = ItemStack::new(key, 1)
-            && let Some(tx_ref) = tx.as_ref()
-        {
-            let _ = be.set_item_slot(host, tx_ref, SOIL_SLOT as u32, Some(one));
-            state.reset();
-            Self::write_pot_state(&mut data, &state, 0);
-            host.transaction_close(&seal, true);
-            let _ = be.set_data_slots(host, data);
-            if !is_creative {
-                Self::set_player_hand(host, player, hand, hs.shrink(1));
-            }
-            let _ = player.tell(host, Text::literal(format!("Planted soil: {hid}")));
-            host.block_entity_sync(pos);
-            return Some(InteractionResult::Success);
-        }
-
-        // 5. Insert valid seed into slot 1 if soil is present and seed slot is empty
-        if !pot_type.is_waxed()
-            && seed_id.is_none()
-            && let (Some(sdef), Some(hid)) = (soil_def, held_id.as_deref())
-            && let Some(cdef) = find_crop_by_seed(hid)
-            && crop_accepts_soil(cdef, sdef.item_id)
-            && let Some(hs) = held_stack.clone()
-            && let Some(key) = Self::lookup_item_key(host, hid)
-            && let Some(one) = ItemStack::new(key, 1)
-            && let Some(tx_ref) = tx.as_ref()
-        {
-            let _ = be.set_item_slot(host, tx_ref, SEED_SLOT as u32, Some(one));
-            state.reset();
-            let req = required_growth_ticks(cdef.grow_time, sdef.growth_modifier, eff_lvl, 0.0, &cfg);
-            Self::write_pot_state(&mut data, &state, req);
-            host.transaction_close(&seal, true);
-            let _ = be.set_data_slots(host, data);
-            if !is_creative {
-                Self::set_player_hand(host, player, hand, hs.shrink(1));
-            }
-            let _ = player.tell(
-                host,
-                Text::literal(format!("Planted crop: {} ({req} ticks)", cdef.id)),
-            );
-            host.block_entity_sync(pos);
-            return Some(InteractionResult::Success);
-        }
-
-        // 6. Touch-friendly status readout (empty hand or unrecognized item)
-        host.transaction_close(&seal, false);
-        let line = Self::status_line(
-            host,
-            pot_type,
-            soil_id.as_deref(),
-            seed_id.as_deref(),
-            &state,
-            required,
-        );
-        let _ = player.tell(host, Text::literal(line));
+        // 4. Open the real 15-slot Botany Pots GUI screen (just like `BotanyPotBlock.openMenu`)!
+        let _ = player.open_menu(host, be);
         Some(InteractionResult::Consume)
     }
 }
@@ -455,12 +426,244 @@ impl BlockEntityPart for BotanyPotPart {
         }
     }
 
+    fn block_entity_update_tag(&self, event: &mut BlockEntityUpdateTagEvent<'_>) -> Option<Compound> {
+        let mut tag = Compound::new();
+        for key in [NBT_SOIL, NBT_CROP] {
+            if let Some(val) = Self::nbt_str(&event.entity.nbt, key) {
+                tag.insert(key.into(), Tag::String(val.as_str().into()));
+            }
+        }
+        let growth = event.entity.data.get(DATA_GROWTH).copied().unwrap_or(0);
+        let required = event.entity.data.get(DATA_REQUIRED).copied().unwrap_or(0);
+        tag.insert(NBT_GROWTH.into(), Tag::Int(growth));
+        tag.insert(NBT_REQUIRED.into(), Tag::Int(required));
+        Some(tag)
+    }
+
+    fn block_entity_render_bounding_box(
+        &self,
+        _host: &dyn ClientHost,
+        event: &mut BlockEntityRenderBoundingBoxEvent<'_>,
+    ) {
+        // Keep tall growing crops inside the pot frustum-visible.
+        *event.bounds = [0.0, 0.0, 0.0, 1.0, 1.5, 1.0];
+    }
+
+    fn block_entity_submit(
+        &self,
+        host: &dyn ClientHost,
+        event: &mut BlockEntitySubmitEvent<'_>,
+    ) {
+        let pot_type = Self::pot_type_for_block(event.block);
+        let nbt = &event.entity.nbt;
+        let soil_id = Self::nbt_str(nbt, NBT_SOIL);
+        let crop_id = Self::nbt_str(nbt, NBT_CROP);
+        let growth = Self::nbt_i32(nbt, NBT_GROWTH);
+        let required = Self::nbt_i32(nbt, NBT_REQUIRED);
+
+        let progress = if pot_type.is_waxed() {
+            1.0
+        } else if required > 0 {
+            (growth as f32 / required as f32).clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+
+        // 1. Render 3D soil (real block OR translucent water / glowing lava fluid box)
+        if let Some(sid) = soil_id.as_deref() {
+            match resolve_soil_display(sid) {
+                SoilDisplay::Fluid(fluid_id, tint) => {
+                    if let Some(fkey) = host.fluid_key(fluid_id) {
+                        let stack = FluidStack::new(fkey, 1000);
+                        let mut opts = FluidBoxOptions::new(false, 0.0);
+                        opts.argb = tint;
+                        let _ = event
+                            .draw
+                            .fluid_box(&stack, [0.125, 0.0625, 0.125, 0.875, 0.4375, 0.875], opts);
+                    }
+                }
+                SoilDisplay::Block(bid) => {
+                    if let Some(bkey) = host.block_key(bid) {
+                        event.draw.push();
+                        event.draw.translate([0.125, 0.0625, 0.125]);
+                        event.draw.scale([0.75, 0.375, 0.75]);
+                        let _ = event.draw.block(bkey, &[]);
+                        event.draw.pop();
+                    }
+                }
+            }
+        }
+
+        // 2. Render 3D growing crop rising out of the soil, scaled by growth progress
+        if let Some(cid) = crop_id.as_deref() {
+            let (block_name, max_age) = crop_block_display(cid);
+            let scale = crop_render_scale(progress);
+            event.draw.push();
+            event
+                .draw
+                .translate([0.5 - scale * 0.5, 0.4375, 0.5 - scale * 0.5]);
+            event.draw.scale([scale, scale, scale]);
+
+            let drawn_block = if let Some(bkey) = host.block_key(&block_name) {
+                if let Some(max_a) = max_age {
+                    let age = ((progress * f32::from(max_a)).floor() as u8).min(max_a);
+                    let age_str = age.to_string();
+                    event.draw.block(bkey, &[("age", age_str.as_str())])
+                } else {
+                    event.draw.block(bkey, &[])
+                }
+            } else {
+                false
+            };
+
+            if !drawn_block
+                && let Some(ikey) = Self::lookup_item_key(host, &block_name)
+                && let Some(stack) = ItemStack::new(ikey, 1)
+            {
+                event.draw.pop();
+                event.draw.push();
+                event.draw.translate([0.5, 0.4375 + scale * 0.45, 0.5]);
+                event.draw.scale([scale, scale, scale]);
+                let _ = event
+                    .draw
+                    .item(&stack, ItemDisplayContext::Fixed, None, 0);
+            }
+            event.draw.pop();
+        }
+
+        // Cache 3D geometry on GPU until soil, crop, or visual stage changes (mobile-friendly!).
+        event.draw.keep();
+    }
+
+    fn screen(&self, _host: &dyn Host, event: &mut ScreenEvent<'_>) -> Option<Screen> {
+        let pot_type = Self::pot_type_for_block(event.block);
+        let is_hopper = pot_type.is_hopper();
+        Some(Screen {
+            width: 176.0,
+            height: 166.0,
+            slots: gui_slot_positions(is_hopper),
+            inventory_y: 84.0,
+            inventory_x: 8.0,
+            own_labels: false,
+            own_background: false,
+            recipe_book: None,
+            recipe_book_toggle: None,
+        })
+    }
+
+    fn screen_draw(&self, _host: &dyn ClientHost, event: &mut ScreenDrawEvent<'_>) {
+        let pot_type = Self::pot_type_for_block(event.block);
+        let is_hopper = pot_type.is_hopper();
+        let [ox, oy] = event.origin;
+        let [bx, by, bw, bh] = Self::bar_rect(is_hopper);
+
+        // Progress bar backdrop
+        event.draw.fill([ox + bx - 1.0, oy + by - 1.0, bw + 2.0, bh + 2.0], 0xFF37_3737);
+        event.draw.fill([ox + bx, oy + by, bw, bh], 0xFF1E_1E1E);
+
+        let growth = event.data.get(DATA_GROWTH).copied().unwrap_or(0);
+        let required = event.data.get(DATA_REQUIRED).copied().unwrap_or(0);
+        let (frac, color) = if pot_type.is_waxed() {
+            (1.0, 0xFF64_B5F6) // ice blue: frozen display
+        } else if required > 0 {
+            let f = (growth as f32 / required as f32).clamp(0.0, 1.0);
+            let c = if f >= 1.0 { 0xFFFF_D54F } else { 0xFF4C_AF50 };
+            (f, c)
+        } else {
+            (0.0, 0xFF4C_AF50)
+        };
+        let fill_h = (bh * frac).round();
+        if fill_h > 0.0 {
+            event
+                .draw
+                .fill([ox + bx, oy + by + (bh - fill_h), bw, fill_h], color);
+        }
+
+        // Compact label under the pot slots
+        let pct = (frac * 100.0).round() as i32;
+        let label = if pot_type.is_waxed() {
+            "WAX".to_owned()
+        } else if required > 0 && growth >= required {
+            "OK".to_owned()
+        } else if required > 0 {
+            format!("{pct}%")
+        } else {
+            "—".to_owned()
+        };
+        event
+            .draw
+            .text(&label, [ox + bx - 4.0, oy + by + bh + 3.0], 0xFF40_4040, false);
+    }
+
+    fn screen_tooltip(&self, _host: &dyn ClientHost, event: &mut ScreenTooltipEvent<'_>) {
+        let pot_type = Self::pot_type_for_block(event.block);
+        let [bx, by, bw, bh] = Self::bar_rect(pot_type.is_hopper());
+        let [mx, my] = event.at;
+        if mx < bx - 2.0 || mx > bx + bw + 2.0 || my < by - 2.0 || my > by + bh + 2.0 {
+            return;
+        }
+        let growth = event.data.get(DATA_GROWTH).copied().unwrap_or(0);
+        let required = event.data.get(DATA_REQUIRED).copied().unwrap_or(0);
+        if pot_type.is_waxed() {
+            event.lines.push("Waxed Botany Pot (growth frozen)".to_owned());
+        } else if required <= 0 {
+            event.lines.push("Insert soil & valid seed to grow".to_owned());
+        } else if growth >= required {
+            event.lines.push("Ready to harvest (100%)".to_owned());
+        } else {
+            let pct = ((growth as f32 / required as f32) * 100.0).clamp(0.0, 100.0);
+            event
+                .lines
+                .push(format!("Growth: {pct:.0}% ({growth}/{required} ticks)"));
+        }
+    }
+
+    fn can_place_item(&self, event: &mut CanPlaceItemEvent<'_>) -> Option<bool> {
+        let dbg = format!("{:?}", event.stack);
+        let item_id = extract_mc_id_from_debug(&dbg)?;
+        let allowed = match event.slot as usize {
+            SOIL_SLOT => find_soil(&item_id).is_some(),
+            SEED_SLOT => find_crop_by_seed(&item_id).is_some(),
+            TOOL_SLOT => Self::is_harvest_tool(&item_id),
+            _ => false, // output storage slots 3..15 are output-only
+        };
+        Some(allowed)
+    }
+
+    fn menu_quick_move(&self, host: &mut dyn ServerHost, event: &mut MenuQuickMoveEvent<'_>) -> Flow {
+        let item_id = event.stack.item().id(host);
+        if event.slot < event.container_slots {
+            // Let vanilla move items from pot slots back to player inventory.
+            return Flow::Continue;
+        }
+        Self::ensure_items(&mut event.entity.items);
+        let target_slot = if find_soil(&item_id).is_some() && event.entity.items[SOIL_SLOT].is_none() {
+            Some(SOIL_SLOT)
+        } else if find_crop_by_seed(&item_id).is_some() && event.entity.items[SEED_SLOT].is_none() {
+            Some(SEED_SLOT)
+        } else if Self::is_harvest_tool(&item_id) && event.entity.items[TOOL_SLOT].is_none() {
+            Some(TOOL_SLOT)
+        } else {
+            None
+        };
+        if let Some(slot_idx) = target_slot {
+            let mut single = event.stack.clone();
+            if single.set_count(1).is_ok() {
+                event.entity.items[slot_idx] = Some(single);
+                if event.stack.count() <= 1 {
+                    let _ = event.stack.set_count(0);
+                } else {
+                    let _ = event.stack.set_count(event.stack.count() - 1);
+                }
+                return Flow::Cancel;
+            }
+        }
+        Flow::Continue
+    }
+
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         let pos = event.pos;
-        let pot_type = {
-            let block_id = event.entity.id();
-            Self::pot_type_for_block(block_id)
-        };
+        let pot_type = Self::pot_type_for_block(event.entity.id());
         let cfg = current_config();
 
         Self::ensure_items(&mut event.entity.items);
@@ -495,6 +698,7 @@ impl BlockEntityPart for BotanyPotPart {
 
         let mut state = Self::pot_state_from_data(pot_type, &event.entity.data);
         let before = event.entity.data.clone();
+        let prev_stage = before.get(DATA_VISUAL_STAGE).copied().unwrap_or(0);
         let outcome = state.tick(
             soil_def.is_some(),
             valid_pair,
@@ -509,15 +713,107 @@ impl BlockEntityPart for BotanyPotPart {
             let u = Self::next_unit_rng(pos, before[DATA_GROWTH]);
             let rolls = determine_roll_count(y, u);
             Self::insert_into_storage(host, &mut event.entity.items, crop.primary_drop, rolls);
+            for (extra_id, extra_n) in extra_harvest_drops(crop.id) {
+                Self::insert_into_storage(
+                    host,
+                    &mut event.entity.items,
+                    extra_id,
+                    extra_n.saturating_mul(rolls),
+                );
+            }
+            Self::maybe_damage_tool(&mut event.entity.items[TOOL_SLOT], &cfg);
         }
 
-        Self::write_pot_state(&mut event.entity.data, &state, required);
-        *event.reply = if event.entity.data != before || outcome.harvested {
+        // Keep exact soil & crop block ids in entity.nbt so block_entity_update_tag syncs
+        // them cleanly to every client's 3D BlockEntityRenderer (no debug-string parsing).
+        let prev_soil = Self::nbt_str(&event.entity.nbt, NBT_SOIL);
+        let prev_crop = Self::nbt_str(&event.entity.nbt, NBT_CROP);
+        let next_crop = seed_id
+            .as_deref()
+            .map(|id| crop_block_display_id_from_seed(id).to_owned());
+        let render_ids_changed = prev_soil != soil_id || prev_crop != next_crop;
+        if render_ids_changed {
+            match soil_id.as_deref() {
+                Some(s) => {
+                    event.entity.nbt.insert(NBT_SOIL.into(), Tag::String(s.into()));
+                }
+                None => {
+                    event.entity.nbt.remove(&NBT_SOIL.into());
+                }
+            }
+            match next_crop.as_deref() {
+                Some(c) => {
+                    event.entity.nbt.insert(NBT_CROP.into(), Tag::String(c.into()));
+                }
+                None => {
+                    event.entity.nbt.remove(&NBT_CROP.into());
+                }
+            }
+        }
+
+        let new_stage = visual_growth_stage(state.growth_time, required, pot_type.is_waxed());
+        Self::write_pot_state(&mut event.entity.data, &state, required, new_stage);
+        let stage_changed = new_stage != prev_stage;
+        *event.reply = if event.entity.data != before || outcome.harvested || render_ids_changed {
+            if stage_changed || render_ids_changed {
+                host.block_entity_sync(pos);
+            }
             BlockEntityTickReply::Changed
         } else {
             BlockEntityTickReply::Unchanged
         };
     }
+
+    fn block_entity_tick_post(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut BlockEntityTickPostEvent<'_>,
+    ) {
+        let pot_type = Self::pot_type_for_block(event.block);
+        if !pot_type.is_hopper() {
+            return;
+        }
+        let Some(pos) = event.entity.position(host) else {
+            return;
+        };
+        let data = event.entity.data_slots(host).unwrap_or_default();
+        let export_cd = data.get(DATA_EXPORT_COOLDOWN).copied().unwrap_or(0);
+        let cfg = current_config();
+        // Only export when the cooldown just reset to the configured interval.
+        if export_cd != cfg.hopper_export_interval_ticks {
+            return;
+        }
+        let Some(level) = event.entity.level(host) else {
+            return;
+        };
+        let below = [pos[0], pos[1] - 1, pos[2]];
+        let from = level.capability(host, &ITEMS, pos, Some(Direction::Down));
+        let to = level.capability(host, &ITEMS, below, Some(Direction::Up));
+        if let (Some(from_cap), Some(to_cap)) = (from, to) {
+            let seal = host.transaction_open();
+            if let Some(tx) = host.transaction_current() {
+                let _ = move_resources(host, &from_cap, &to_cap, |_| true, 64, &tx);
+                host.transaction_close(&seal, true);
+            } else {
+                host.transaction_close(&seal, false);
+            }
+        }
+    }
 }
 
-
+/// Extract a `namespace:path` identifier string from a debug-formatted `ItemStack`.
+fn extract_mc_id_from_debug(dbg: &str) -> Option<String> {
+    for needle in ["minecraft:", "botanypots:"] {
+        if let Some(start) = dbg.find(needle) {
+            let rest = &dbg[start..];
+            let end = rest
+                .find(|c: char| !c.is_ascii_alphanumeric() && c != '_' && c != ':' && c != '/')
+                .unwrap_or(rest.len());
+            let id = &rest[..end];
+            if id.len() > needle.len() {
+                return Some(id.to_owned());
+            }
+        }
+    }
+    None
+}

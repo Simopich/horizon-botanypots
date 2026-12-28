@@ -296,7 +296,7 @@ pub const CROPS: [CropDef; 73] = [
     CropDef { id: "lilac", seeds: &["minecraft:lilac"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:lilac" },
     CropDef { id: "lily_of_the_valley", seeds: &["minecraft:lily_of_the_valley"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:lily_of_the_valley" },
     CropDef { id: "lily_pad", seeds: &["minecraft:lily_pad"], valid_soils: &["minecraft:axolotl_bucket", "minecraft:cod_bucket", "minecraft:pufferfish_bucket", "minecraft:salmon_bucket", "minecraft:tadpole_bucket", "minecraft:tropical_fish_bucket", "minecraft:water_bucket"], grow_time: 1200, primary_drop: "minecraft:lily_pad" },
-    CropDef { id: "melon", seeds: &["minecraft:melon_stem"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:melon_stem" },
+    CropDef { id: "melon", seeds: &["minecraft:melon_seeds"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:melon_slice" },
     CropDef { id: "moss_block", seeds: &["minecraft:moss_block"], valid_soils: &["minecraft:andesite", "minecraft:coarse_dirt", "minecraft:deepslate", "minecraft:diorite", "minecraft:dirt", "minecraft:granite", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt", "minecraft:stone"], grow_time: 1200, primary_drop: "minecraft:moss_block" },
     CropDef { id: "nether_sprouts", seeds: &["minecraft:nether_sprouts"], valid_soils: &["minecraft:crimson_nylium", "minecraft:dirt", "minecraft:farmland", "minecraft:mycelium", "minecraft:netherrack", "minecraft:soul_soil", "minecraft:warped_nylium"], grow_time: 1200, primary_drop: "minecraft:nether_sprouts" },
     CropDef { id: "nether_wart", seeds: &["minecraft:nether_wart"], valid_soils: &["minecraft:soul_sand", "minecraft:soul_soil"], grow_time: 1200, primary_drop: "minecraft:nether_wart" },
@@ -308,7 +308,7 @@ pub const CROPS: [CropDef; 73] = [
     CropDef { id: "pitcher_plant", seeds: &["minecraft:pitcher_plant", "minecraft:pitcher_pod"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:pitcher_plant" },
     CropDef { id: "poppy", seeds: &["minecraft:poppy"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:poppy" },
     CropDef { id: "potatoes", seeds: &["minecraft:potato"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:potato" },
-    CropDef { id: "pumpkin", seeds: &["minecraft:pumpkin_stem"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:pumpkin_stem" },
+    CropDef { id: "pumpkin", seeds: &["minecraft:pumpkin_seeds"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:pumpkin" },
     CropDef { id: "red_mushroom", seeds: &["minecraft:red_mushroom"], valid_soils: &["minecraft:crimson_nylium", "minecraft:mycelium", "minecraft:netherrack", "minecraft:podzol", "minecraft:warped_nylium"], grow_time: 1200, primary_drop: "minecraft:red_mushroom" },
     CropDef { id: "red_tulip", seeds: &["minecraft:red_tulip"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:red_tulip" },
     CropDef { id: "rose_bush", seeds: &["minecraft:rose_bush"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:rose_bush" },
@@ -365,6 +365,13 @@ pub fn find_soil(item_id: &str) -> Option<&'static SoilDef> {
 
 pub fn find_crop_by_seed(seed_id: &str) -> Option<&'static CropDef> {
     CROPS.iter().find(|c| c.seeds.contains(&seed_id))
+}
+
+/// Resolve a seed item ID to its canonical crop ID used for 3D block rendering.
+pub fn crop_block_display_id_from_seed(seed_id: &str) -> &str {
+    find_crop_by_seed(seed_id)
+        .map(|c| c.id)
+        .unwrap_or_else(|| seed_id.strip_prefix("minecraft:").unwrap_or(seed_id))
 }
 
 pub fn crop_accepts_soil(crop: &CropDef, soil_id: &str) -> bool {

@@ -321,3 +321,108 @@ impl PotState {
         st
     }
 }
+
+/// Quantized visual growth stage (`0..=8`) so 3D renderer updates smoothly without syncing every tick.
+pub fn visual_growth_stage(growth_ticks: f32, required_ticks: i32, is_waxed: bool) -> i32 {
+    if is_waxed {
+        return 8;
+    }
+    if required_ticks <= 0 || growth_ticks <= 0.0 {
+        return 0;
+    }
+    if growth_ticks >= required_ticks as f32 {
+        return 8;
+    }
+    ((growth_ticks / required_ticks as f32) * 8.0)
+        .floor()
+        .clamp(0.0, 7.0) as i32
+}
+
+/// 3D display resolution for soil items (maps bucket items to fluid or block visuals).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SoilDisplay<'a> {
+    Block(&'a str),
+    Fluid(&'static str, Option<u32>),
+}
+
+pub fn resolve_soil_display(soil_id: &str) -> SoilDisplay<'_> {
+    match soil_id {
+        "minecraft:water_bucket"
+        | "minecraft:cod_bucket"
+        | "minecraft:salmon_bucket"
+        | "minecraft:tropical_fish_bucket"
+        | "minecraft:pufferfish_bucket"
+        | "minecraft:axolotl_bucket"
+        | "minecraft:tadpole_bucket" => SoilDisplay::Fluid("minecraft:water", Some(0xFF3F_76E4)),
+        "minecraft:lava_bucket" => SoilDisplay::Fluid("minecraft:lava", None),
+        "minecraft:powder_snow_bucket" => SoilDisplay::Block("minecraft:powder_snow"),
+        "minecraft:snowball" => SoilDisplay::Block("minecraft:snow_block"),
+        other => SoilDisplay::Block(other),
+    }
+}
+
+/// Returns `(vanilla_block_id, optional_max_age)` for rendering a crop block inside the pot.
+pub fn crop_block_display(crop_id: &str) -> (String, Option<u8>) {
+    let block = format!("minecraft:{crop_id}");
+    let max_age = match crop_id {
+        "wheat" | "carrots" | "potatoes" => Some(7),
+        "beetroots" | "nether_wart" | "sweet_berry_bush" => Some(3),
+        "cocoa" => Some(2),
+        "torchflower" => Some(1),
+        _ => None,
+    };
+    (block, max_age)
+}
+
+/// Compute crop scale factor inside the pot (`0.24` sprout → `0.72` mature).
+pub fn crop_render_scale(progress: f32) -> f32 {
+    0.24 + 0.48 * progress.clamp(0.0, 1.0)
+}
+
+/// Secondary bonus drops mirroring iconic vanilla crop loot tables.
+pub fn extra_harvest_drops(crop_id: &str) -> &'static [(&'static str, u32)] {
+    match crop_id {
+        "wheat" => &[("minecraft:wheat_seeds", 1)],
+        "beetroots" => &[("minecraft:beetroot_seeds", 1)],
+        "melon" => &[("minecraft:melon_slice", 2)],
+        "sweet_berry_bush" => &[("minecraft:sweet_berries", 1)],
+        _ => &[],
+    }
+}
+
+/// Parse `minecraft:efficiency` enchantment level (`0..=10`) from a serialized item NBT string.
+pub fn parse_efficiency_level_from_nbt_debug(nbt_debug: &str) -> u32 {
+    let Some(idx) = nbt_debug.find("minecraft:efficiency") else {
+        return 0;
+    };
+    let tail = &nbt_debug[idx + "minecraft:efficiency".len()..];
+    // Search the next ~40 chars for the first small integer level (1..=10)
+    let window = &tail[..tail.len().min(40)];
+    let mut num = String::new();
+    for ch in window.chars() {
+        if ch.is_ascii_digit() {
+            num.push(ch);
+        } else if !num.is_empty() {
+            break;
+        }
+    }
+    num.parse::<u32>().ok().unwrap_or(1).clamp(1, 10)
+}
+
+/// Exact GUI slot coordinates matching `BotanyPotMenu.java`.
+pub fn gui_slot_positions(is_hopper: bool) -> Vec<Option<[f32; 2]>> {
+    let mut slots = vec![None; SLOT_COUNT];
+    let x_off = if is_hopper { 44.0 } else { 80.0 };
+    slots[SOIL_SLOT] = Some([x_off, 48.0]);
+    slots[SEED_SLOT] = Some([x_off, 22.0]);
+    if is_hopper {
+        slots[TOOL_SLOT] = Some([18.0, 35.0]);
+        for row in 0..3 {
+            for col in 0..4 {
+                let idx = STORAGE_START + row * 4 + col;
+                slots[idx] = Some([80.0 + (col as f32) * 18.0, 17.0 + (row as f32) * 18.0]);
+            }
+        }
+    }
+    slots
+}
