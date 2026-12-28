@@ -1,6 +1,7 @@
 //! Generated straight from Botany Pots 21.1.44 (LGPL-2.1-only) data JSONs.
 //!
-//! Covers all 183 pot block IDs, all 51 vanilla soils, all 73 vanilla crops,
+//! Covers all 183 pot block IDs, all 51 vanilla soils, all 73 vanilla crops plus
+//! all 9 vanilla saplings/propagules (built-in Botany Trees support for Skyblock),
 //! and all 6 vanilla pot interactions.
 
 /// All 183 Botany Pot block IDs (61 materials × basic, hopper, waxed).
@@ -262,7 +263,21 @@ pub struct CropDef {
     pub primary_drop: &'static str,
 }
 
-pub const CROPS: [CropDef; 73] = [
+/// Soil sets shared by vanilla saplings/propagules (built-in Botany Trees support).
+const SAPLING_SOILS: &[&str] = &[
+    "minecraft:coarse_dirt",
+    "minecraft:dirt",
+    "minecraft:farmland",
+    "minecraft:grass_block",
+    "minecraft:moss_block",
+    "minecraft:mud",
+    "minecraft:muddy_mangrove_roots",
+    "minecraft:mycelium",
+    "minecraft:podzol",
+    "minecraft:rooted_dirt",
+];
+
+pub const CROPS: [CropDef; 82] = [
     CropDef { id: "allium", seeds: &["minecraft:allium"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:allium" },
     CropDef { id: "azalea", seeds: &["minecraft:azalea"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:azalea" },
     CropDef { id: "azure_bluet", seeds: &["minecraft:azure_bluet"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:azure_bluet" },
@@ -336,6 +351,16 @@ pub const CROPS: [CropDef; 73] = [
     CropDef { id: "wheat", seeds: &["minecraft:wheat_seeds"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:wheat" },
     CropDef { id: "white_tulip", seeds: &["minecraft:white_tulip"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:white_tulip" },
     CropDef { id: "wither_rose", seeds: &["minecraft:wither_rose"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt", "minecraft:soul_sand", "minecraft:soul_soil"], grow_time: 1200, primary_drop: "minecraft:wither_rose" },
+    // Built-in Botany Trees support (all 9 vanilla saplings/propagules for Skyblock loops).
+    CropDef { id: "acacia_sapling", seeds: &["minecraft:acacia_sapling"], valid_soils: SAPLING_SOILS, grow_time: 1200, primary_drop: "minecraft:acacia_log" },
+    CropDef { id: "birch_sapling", seeds: &["minecraft:birch_sapling"], valid_soils: SAPLING_SOILS, grow_time: 1200, primary_drop: "minecraft:birch_log" },
+    CropDef { id: "cherry_sapling", seeds: &["minecraft:cherry_sapling"], valid_soils: SAPLING_SOILS, grow_time: 1200, primary_drop: "minecraft:cherry_log" },
+    CropDef { id: "dark_oak_sapling", seeds: &["minecraft:dark_oak_sapling"], valid_soils: SAPLING_SOILS, grow_time: 1200, primary_drop: "minecraft:dark_oak_log" },
+    CropDef { id: "jungle_sapling", seeds: &["minecraft:jungle_sapling"], valid_soils: SAPLING_SOILS, grow_time: 1200, primary_drop: "minecraft:jungle_log" },
+    CropDef { id: "mangrove_propagule", seeds: &["minecraft:mangrove_propagule"], valid_soils: SAPLING_SOILS, grow_time: 1200, primary_drop: "minecraft:mangrove_log" },
+    CropDef { id: "oak_sapling", seeds: &["minecraft:oak_sapling"], valid_soils: SAPLING_SOILS, grow_time: 1200, primary_drop: "minecraft:oak_log" },
+    CropDef { id: "pale_oak_sapling", seeds: &["minecraft:pale_oak_sapling"], valid_soils: SAPLING_SOILS, grow_time: 1200, primary_drop: "minecraft:pale_oak_log" },
+    CropDef { id: "spruce_sapling", seeds: &["minecraft:spruce_sapling"], valid_soils: SAPLING_SOILS, grow_time: 1200, primary_drop: "minecraft:spruce_log" },
 ];
 
 /// Pot right-click transformation (`data/botanypots/recipe/minecraft/interaction/*.json`).

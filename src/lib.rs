@@ -5,7 +5,7 @@
 //! - Full 15-slot container GUI (`ModContainer` + `Screen` + progress bar + tooltips + shift-click)
 //! - Full 3D in-world `BlockEntityRenderer` (`block_entity_submit` with soil/fluid/age-scaled crop + GPU `keep()`)
 //! - Hopper auto-harvest & downward `ITEMS` capability export (`block_entity_tick_post`)
-//! - All 51 vanilla soils, 73 vanilla crops, 6 pot interactions, bone meal particles/sounds, config
+//! - All 51 vanilla soils, 82 crops (73 vanilla + 9 saplings/propagules), 6 pot interactions, bone meal particles/sounds, config
 //! - Pure `horizon-mod-api` (Desktop native/wasm + Android ARM64/Vulkan + best-effort iOS ARM64/Metal)
 
 pub mod catalog;

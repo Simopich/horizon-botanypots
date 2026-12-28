@@ -4,8 +4,8 @@
 # Android (ARM64/Vulkan), and best-effort static-linked iOS (ARM64/Metal).
 id = "botanypots"
 name = "Botany Pots"
-version = "0.2.0"
-description = "Full Rust/Horizon port of Botany Pots 21.1.44 (LGPL-2.1-only): all 183 pot variants, 15-slot GUI screen with progress bar & tooltips, 3D soil + growing crop renderer (with fluid boxes & wheat/crop age stages), hopper downward export, exact hitbox shapes, 51 soils, 73 crops, 6 interactions, bone meal particles/sounds, tool efficiency/durability, and server config."
+version = "0.2.1"
+description = "Full Rust/Horizon port of Botany Pots 21.1.44 (LGPL-2.1-only): all 183 pot variants, 15-slot GUI screen with progress bar & tooltips, Z-fight-free 3D soil + growing crop renderer (with fluid boxes & crop age stages), hopper downward export, exact hitbox shapes, 51 soils, 82 crops (73 vanilla + all 9 saplings/propagules), 6 interactions, bone meal particles/sounds, tool efficiency/durability, and server config."
 authors = ["Darkhax", "Simopich"]
 license = "LGPL-2.1-only"
 api = "0.2"
@@ -19,5 +19,5 @@ license = "LGPL-2.1-only"
 url = "https://github.com/Darkhax-Minecraft/BotanyPots"
 
 [wasm]
-sha512 = "71d8945a73453ae93bc1d980a854b9326ab580d1bd263659e0b0c57e05e5a09d83a0b02bad527c8d2727802fb80757da2a9fce6bead6bb41a51f34b8e08d18fd"
+sha512 = "579a4956bd2a185802f9f1fbd5db399ef225b37d6e0a186d920197932844106436135905f986879d943c609d0b5a7767ae0a313ff2d8bc3ee5fc2eb9bce194d7"
 toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"

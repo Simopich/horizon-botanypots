@@ -15,7 +15,7 @@ use crate::rules::{
 fn catalog_matches_botany_pots_21_1_44_counts() {
     assert_eq!(POT_BLOCK_PATHS.len(), 183);
     assert_eq!(SOILS.len(), 51);
-    assert_eq!(CROPS.len(), 73);
+    assert_eq!(CROPS.len(), 82);
     assert_eq!(POT_INTERACTIONS.len(), 6);
     assert_eq!(
         POT_BLOCK_PATHS
@@ -258,7 +258,7 @@ fn renderer_gui_efficiency_and_drops_v02() {
     assert_eq!(crop_block_display_id_from_seed("minecraft:pumpkin_seeds"), "pumpkin");
     assert_eq!(crop_block_display("wheat"), ("minecraft:wheat".to_owned(), Some(7)));
     assert_eq!(crop_block_display("beetroots"), ("minecraft:beetroots".to_owned(), Some(3)));
-    assert!((crop_render_scale(0.0) - 0.24).abs() < 1e-6);
+    assert!((crop_render_scale(0.0) - 0.40).abs() < 1e-6);
     assert!((crop_render_scale(1.0) - 0.72).abs() < 1e-6);
 
     // Multi-drop iconic crops
@@ -283,4 +283,176 @@ fn renderer_gui_efficiency_and_drops_v02() {
     assert_eq!(hopper_slots[2], Some([18.0, 35.0]));
     assert_eq!(hopper_slots[3], Some([80.0, 17.0]));
     assert_eq!(hopper_slots[14], Some([134.0, 53.0]));
+}
+
+#[test]
+fn all_nine_saplings_and_propagule_work_with_skyblock_drops() {
+    use crate::rules::{crop_render_scale_for, extra_harvest_drops};
+
+    let cases = [
+        ("minecraft:oak_sapling", "minecraft:oak_log", true),
+        ("minecraft:spruce_sapling", "minecraft:spruce_log", false),
+        ("minecraft:birch_sapling", "minecraft:birch_log", false),
+        ("minecraft:jungle_sapling", "minecraft:jungle_log", false),
+        ("minecraft:acacia_sapling", "minecraft:acacia_log", false),
+        ("minecraft:dark_oak_sapling", "minecraft:dark_oak_log", true),
+        ("minecraft:cherry_sapling", "minecraft:cherry_log", false),
+        ("minecraft:pale_oak_sapling", "minecraft:pale_oak_log", false),
+        ("minecraft:mangrove_propagule", "minecraft:mangrove_log", false),
+    ];
+    for (seed, log, has_apple) in cases {
+        let crop = find_crop_by_seed(seed).unwrap_or_else(|| panic!("missing {seed}"));
+        assert_eq!(crop.primary_drop, log);
+        assert!(crop_accepts_soil(crop, "minecraft:dirt"));
+        assert!(crop_accepts_soil(crop, "minecraft:grass_block"));
+        assert!(!crop_accepts_soil(crop, "minecraft:sand"));
+        let extras = extra_harvest_drops(crop.id);
+        assert!(extras.iter().any(|(id, n)| *id == seed && *n >= 1));
+        assert!(extras.iter().any(|(id, n)| *id == "minecraft:stick" && *n >= 1));
+        assert_eq!(
+            extras.iter().any(|(id, _)| *id == "minecraft:apple"),
+            has_apple
+        );
+    }
+
+    // Cube crops stay inside the 0.625 inner pot cavity; saplings scale 0.40..=0.72.
+    assert!(crop_render_scale_for("melon", 1.0) <= 0.625);
+    assert!(crop_render_scale_for("pumpkin", 1.0) <= 0.625);
+    assert!((crop_render_scale_for("oak_sapling", 0.0) - 0.40).abs() < 1e-6);
+    assert!((crop_render_scale_for("oak_sapling", 1.0) - 0.72).abs() < 1e-6);
+}
+
+#[test]
+fn fake_host_sapling_grows_harvests_syncs_clears_and_exports_to_chest() {
+    use mod_api::prelude::ItemsHost;
+    use mod_api::testing::FakeHost;
+    use mod_api::{
+        BlockEntityPart, BlockEntityTickEvent, BlockEntityTickReply, BlockEntityUpdateTagEvent,
+        Compound, Direction, HostTransaction, ITEMS, Identifier, ItemResource, ItemStack,
+        ModBlockEntity, ModBlockEntityView, ServerHost, Tag, move_resources,
+    };
+
+    use crate::pot::BotanyPotPart;
+    use crate::rules::{SEED_SLOT, SLOT_COUNT, SOIL_SLOT, STORAGE_START};
+
+    let mut host = FakeHost::new();
+    let item_names = [
+        "minecraft:dirt",
+        "minecraft:oak_sapling",
+        "minecraft:oak_log",
+        "minecraft:stick",
+        "minecraft:apple",
+        "minecraft:oak_leaves",
+    ];
+    let ids: Vec<Identifier> = item_names
+        .iter()
+        .map(|s| Identifier::parse(s).unwrap())
+        .collect();
+    host.registries.resolve_items(ids).unwrap();
+
+    let key = |h: &FakeHost, name: &str| h.item_key(&Identifier::parse(name).unwrap()).unwrap();
+    let dirt = ItemStack::new(key(&host, "minecraft:dirt"), 1).unwrap();
+    let sapling = ItemStack::new(key(&host, "minecraft:oak_sapling"), 1).unwrap();
+
+    let level = host.level.level();
+    let pot_pos = [0, 64, 0];
+    let chest_pos = [0, 63, 0];
+    host.level.set_block(pot_pos, "botanypots:terracotta_hopper_botany_pot");
+    host.level.set_block(chest_pos, "minecraft:chest");
+    host.level.block_entity(chest_pos).with_items(27);
+
+    let mut pot_entity = ModBlockEntity::new("botanypots:terracotta_hopper_botany_pot".to_owned(), Default::default());
+    pot_entity.items = vec![None; SLOT_COUNT];
+    pot_entity.items[SOIL_SLOT] = Some(dirt);
+    pot_entity.items[SEED_SLOT] = Some(sapling);
+
+    let part = BotanyPotPart;
+    let mut harvested = false;
+    let mut export_pulses = 0;
+
+    for _ in 0..1205 {
+        let mut reply = BlockEntityTickReply::Unchanged;
+        {
+            let server: &mut dyn ServerHost = &mut host;
+            let mut ev = BlockEntityTickEvent {
+                pos: pot_pos,
+                entity: ModBlockEntityView::new(&mut pot_entity),
+                reply: &mut reply,
+            };
+            part.block_entity_tick(server, &mut ev);
+        }
+        if pot_entity.data.get(7).copied().unwrap_or(0) != 0 {
+            export_pulses += 1;
+        }
+        if pot_entity.items[STORAGE_START].is_some() {
+            harvested = true;
+            break;
+        }
+    }
+
+    assert!(harvested, "oak_sapling must grow and auto-harvest into slots 3..15");
+    assert!(export_pulses >= 1, "hopper export flag must pulse periodically");
+    assert_eq!(pot_entity.data.get(1).copied(), Some(1200));
+
+    // Verify block_entity_update_tag includes soil, crop, growth, required, valid=1.
+    let tag: Compound = {
+        let mut ev = BlockEntityUpdateTagEvent {
+            pos: pot_pos,
+            level,
+            entity: &pot_entity,
+        };
+        part.block_entity_update_tag(&mut ev).expect("update tag")
+    };
+    assert_eq!(tag.get(&"bp_soil".into()), Some(&Tag::String("minecraft:dirt".into())));
+    assert_eq!(tag.get(&"bp_crop".into()), Some(&Tag::String("oak_sapling".into())));
+    assert_eq!(tag.get(&"bp_valid".into()), Some(&Tag::Int(1)));
+
+    // Copy harvested output slots into a FakeContainer matching ModContainer Down face (3..15)
+    // and prove move_resources transfers every harvested stack into the chest below.
+    let storage_slots: Vec<Option<ItemStack>> = pot_entity.items[STORAGE_START..SLOT_COUNT].to_vec();
+    let total_items: u32 = storage_slots.iter().flatten().map(ItemStack::count).sum();
+    assert!(total_items >= 5, "expected log + stick + sapling + apple + leaves, got {total_items}");
+
+    host.level.block_entity(pot_pos).with_items(storage_slots.len());
+    host.level.block_entity(pot_pos).items.as_mut().unwrap().slots = storage_slots;
+
+    let server: &mut dyn ServerHost = &mut host;
+    let from = level.capability(server, &ITEMS, pot_pos, Some(Direction::Down)).unwrap();
+    let to = level.capability(server, &ITEMS, chest_pos, Some(Direction::Up)).unwrap();
+    let moved = server
+        .transaction(|host, tx| move_resources(host, &from, &to, |_: &ItemResource| true, 64, tx))
+        .expect("move_resources succeeded");
+    assert_eq!(moved, total_items);
+
+    let chest = host.level.block_entity_at(chest_pos).unwrap().items.as_ref().unwrap();
+    assert_eq!(chest.count("minecraft:oak_log"), 1);
+    assert_eq!(chest.count("minecraft:stick"), 1);
+    assert_eq!(chest.count("minecraft:oak_sapling"), 1);
+    assert_eq!(chest.count("minecraft:apple"), 1);
+    assert_eq!(chest.count("minecraft:oak_leaves"), 1);
+
+    // Removing soil & sapling must emit empty strings in update_tag so client merge clears ghosts!
+    pot_entity.items[SOIL_SLOT] = None;
+    pot_entity.items[SEED_SLOT] = None;
+    let mut reply = BlockEntityTickReply::Unchanged;
+    {
+        let server: &mut dyn ServerHost = &mut host;
+        let mut ev = BlockEntityTickEvent {
+            pos: pot_pos,
+            entity: ModBlockEntityView::new(&mut pot_entity),
+            reply: &mut reply,
+        };
+        part.block_entity_tick(server, &mut ev);
+    }
+    let cleared_tag = {
+        let mut ev = BlockEntityUpdateTagEvent {
+            pos: pot_pos,
+            level,
+            entity: &pot_entity,
+        };
+        part.block_entity_update_tag(&mut ev).expect("cleared tag")
+    };
+    assert_eq!(cleared_tag.get(&"bp_soil".into()), Some(&Tag::String("".into())));
+    assert_eq!(cleared_tag.get(&"bp_crop".into()), Some(&Tag::String("".into())));
+    assert_eq!(cleared_tag.get(&"bp_valid".into()), Some(&Tag::Int(0)));
 }

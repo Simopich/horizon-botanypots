@@ -374,18 +374,94 @@ pub fn crop_block_display(crop_id: &str) -> (String, Option<u8>) {
     (block, max_age)
 }
 
-/// Compute crop scale factor inside the pot (`0.24` sprout → `0.72` mature).
-pub fn crop_render_scale(progress: f32) -> f32 {
-    0.24 + 0.48 * progress.clamp(0.0, 1.0)
+/// True for crops rendered as full 16x16 cube blocks (scaled down to fit inside the pot cavity).
+pub fn is_full_cube_crop(crop_id: &str) -> bool {
+    matches!(
+        crop_id,
+        "melon"
+            | "pumpkin"
+            | "cactus"
+            | "chorus_flower"
+            | "moss_block"
+            | "sculk"
+            | "sculk_catalyst"
+            | "sculk_sensor"
+            | "sculk_shrieker"
+    )
 }
 
-/// Secondary bonus drops mirroring iconic vanilla crop loot tables.
+/// Compute crop scale factor inside the pot cavity.
+///
+/// - Cross/plant crops (wheat, saplings, flowers, etc.) follow `BotanyPotRenderer.java`'s `0.40`
+///   sprout base and grow smoothly to `0.72` so they stay clearly visible from tick 0.
+/// - Full-cube crops (melon, pumpkin, cactus, etc.) stay inside the `10/16 = 0.625` inner cavity.
+pub fn crop_render_scale(progress: f32) -> f32 {
+    0.40 + 0.32 * progress.clamp(0.0, 1.0)
+}
+
+pub fn crop_render_scale_for(crop_id: &str, progress: f32) -> f32 {
+    let p = progress.clamp(0.0, 1.0);
+    if is_full_cube_crop(crop_id) {
+        0.30 + 0.26 * p
+    } else {
+        crop_render_scale(p)
+    }
+}
+
+/// Secondary bonus drops mirroring iconic vanilla crop loot tables + Skyblock tree saplings.
 pub fn extra_harvest_drops(crop_id: &str) -> &'static [(&'static str, u32)] {
     match crop_id {
         "wheat" => &[("minecraft:wheat_seeds", 1)],
         "beetroots" => &[("minecraft:beetroot_seeds", 1)],
         "melon" => &[("minecraft:melon_slice", 2)],
         "sweet_berry_bush" => &[("minecraft:sweet_berries", 1)],
+        "acacia_sapling" => &[
+            ("minecraft:stick", 1),
+            ("minecraft:acacia_sapling", 1),
+            ("minecraft:acacia_leaves", 1),
+        ],
+        "birch_sapling" => &[
+            ("minecraft:stick", 1),
+            ("minecraft:birch_sapling", 1),
+            ("minecraft:birch_leaves", 1),
+        ],
+        "cherry_sapling" => &[
+            ("minecraft:stick", 1),
+            ("minecraft:cherry_sapling", 1),
+            ("minecraft:cherry_leaves", 1),
+        ],
+        "dark_oak_sapling" => &[
+            ("minecraft:stick", 1),
+            ("minecraft:dark_oak_sapling", 1),
+            ("minecraft:apple", 1),
+            ("minecraft:dark_oak_leaves", 1),
+        ],
+        "jungle_sapling" => &[
+            ("minecraft:stick", 1),
+            ("minecraft:jungle_sapling", 1),
+            ("minecraft:jungle_leaves", 1),
+        ],
+        "mangrove_propagule" => &[
+            ("minecraft:stick", 1),
+            ("minecraft:mangrove_propagule", 1),
+            ("minecraft:mangrove_leaves", 1),
+        ],
+        "oak_sapling" => &[
+            ("minecraft:stick", 1),
+            ("minecraft:oak_sapling", 1),
+            ("minecraft:apple", 1),
+            ("minecraft:oak_leaves", 1),
+        ],
+        "pale_oak_sapling" => &[
+            ("minecraft:stick", 1),
+            ("minecraft:pale_oak_sapling", 1),
+            ("minecraft:pale_oak_leaves", 1),
+        ],
+        "spruce_sapling" => &[
+            ("minecraft:stick", 1),
+            ("minecraft:spruce_sapling", 1),
+            ("minecraft:spruce_leaves", 1),
+        ],
         _ => &[],
     }
 }
