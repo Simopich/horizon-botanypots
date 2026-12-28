@@ -279,6 +279,26 @@ impl BotanyPotPart {
         }
     }
 
+    fn resolve_pot_type_in_tick(host: &dyn ServerHost, pos: [i32; 3], entity_id: &str) -> PotType {
+        #[cfg(not(test))]
+        {
+            let dim = host.dimension();
+            if let Some(level) = host.level(dim)
+                && let Some(block) = level.block(host, pos)
+            {
+                let bid = block.id(host);
+                if let Some(path) = bid.strip_prefix("botanypots:")
+                    && let Some(pt) = PotType::from_block_path(path)
+                {
+                    return pt;
+                }
+            }
+        }
+        #[cfg(test)]
+        let _ = (host, pos);
+        Self::pot_type_for_block(entity_id)
+    }
+
     fn sync_block_entity(host: &mut dyn ServerHost, pos: [i32; 3]) {
         #[cfg(not(test))]
         host.block_entity_sync(pos);
@@ -723,7 +743,9 @@ impl BlockEntityPart for BotanyPotPart {
 
     fn block_entity_tick(&self, host: &mut dyn ServerHost, event: &mut BlockEntityTickEvent<'_>) {
         let pos = event.pos;
-        let pot_type = Self::pot_type_for_block(event.entity.id());
+        // `event.entity.id()` is the shared block-entity type (`botanypots:botany_pot`), NOT the
+        // placed block ID — always resolve the real block at `pos` so Hopper and Waxed pots work.
+        let pot_type = Self::resolve_pot_type_in_tick(host, pos, event.entity.id());
         let cfg = current_config();
 
         Self::ensure_items(&mut event.entity.items);

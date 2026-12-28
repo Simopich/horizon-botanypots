@@ -2,7 +2,7 @@
 
 Porting completo in **Rust** di **Botany Pots `21.1.44`** (`LGPL-2.1-only`) per [Horizon](https://playhorizon.dev), generato con il supporto di `horizon-porter` ([ModdedMCRust](https://github.com/Simopich/ModdedMCRust)) tramite decompilazione CFR condizionata alla licenza.
 
-## Cosa include la **`v0.2.1`** (implementato subito al 100%)
+## Cosa include la **`v0.2.2`** (verificata live su `horizon-engine` `26.4.1`!)
 - **183 varianti di vasi** (`61` materiali × `basic`, `hopper`, `waxed`) con asset originali LGPL-2.1, **183 definizioni item MC `26.4.1`**, **hitbox esatta** (`[2, 0, 2, 14, 8, 14]`), **244 ricette di crafting** e drop automatico di tutti i 15 slot alla rottura.
 - **GUI completa a 15 slot (`ModContainer` + `Screen`):**
   - layout pixel-accurate da `BotanyPotMenu.java` (Basic/Waxed: terra `(80,48)`, seme `(80,22)`; Hopper: tool `(18,35)`, terra `(44,48)`, seme `(44,22)`, griglia 4×3 output `(80+col*18, 17+row*18)`);
@@ -20,7 +20,7 @@ Porting completo in **Rust** di **Botany Pots `21.1.44`** (`LGPL-2.1-only`) per 
 - **Compatibilità multipiattaforma:** `side = "both"`, solo `horizon-mod-api` puro, zero crate OS/FFI, zero `[[native.mixin]]`.
 
 ## Come provarla su Horizon
-1. Scarica **`botanypots.hmod`** dalla [release privata `v0.2.1`](https://github.com/Simopich/horizon-botanypots/releases/tag/v0.2.1).
+1. Scarica **`botanypots.hmod`** dalla [release privata `v0.2.2`](https://github.com/Simopich/horizon-botanypots/releases/tag/v0.2.2).
 2. Sostituisci il file in `<istanza>/horizon-mods/botanypots.hmod`.
 3. Assicurati che `<istanza>/horizon-mods.txt` contenga `mod.botanypots:true`.
 4. In gioco:
