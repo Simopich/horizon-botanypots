@@ -485,9 +485,10 @@ pub fn parse_efficiency_level_from_nbt_debug(nbt_debug: &str) -> u32 {
     num.parse::<u32>().ok().unwrap_or(1).clamp(1, 10)
 }
 
-/// Exact GUI slot coordinates matching `BotanyPotMenu.java`.
+/// Exact GUI slot coordinates matching `BotanyPotMenu.java` (18 slots total for `generic_9x2`;
+/// slots 15..18 are always `None` / hidden).
 pub fn gui_slot_positions(is_hopper: bool) -> Vec<Option<[f32; 2]>> {
-    let mut slots = vec![None; SLOT_COUNT];
+    let mut slots = vec![None; 18];
     let x_off = if is_hopper { 44.0 } else { 80.0 };
     slots[SOIL_SLOT] = Some([x_off, 48.0]);
     slots[SEED_SLOT] = Some([x_off, 22.0]);

@@ -49,8 +49,8 @@ impl Hooks for BotanyPots {
             .build();
         let _ = r.block_entity_part(&be_type, BotanyPotPart);
 
-        // Register 15-slot container on every pot so GUI, drop-on-break, comparator,
-        // and downward hopper/pipe extraction all work natively.
+        // Register container matching `minecraft:generic_9x2` (18 slots; slots 15..18 stay hidden
+        // via `Screen.slots = None` while slots 0..15 match `BotanyPotMenu.java` pixel-for-pixel).
         let output_slots: Vec<usize> = (STORAGE_START..SLOT_COUNT).collect();
         for (path, full_id) in POT_BLOCK_PATHS.iter().zip(block_ids.iter()) {
             let pot_type = PotType::from_block_path(path).unwrap_or(PotType::Basic);
@@ -60,7 +60,7 @@ impl Hooks for BotanyPots {
                 Vec::new()
             };
             let container = ModContainer {
-                slots: SLOT_COUNT,
+                slots: 18,
                 // Direction order: [Down, Up, North, South, West, East]
                 faces: [down_slots, Vec::new(), Vec::new(), Vec::new(), Vec::new(), Vec::new()],
                 inputs: Vec::new(),
@@ -69,7 +69,7 @@ impl Hooks for BotanyPots {
                 } else {
                     Vec::new()
                 },
-                menu: Some("botanypots:botany_pot".to_owned()),
+                menu: Some("minecraft:generic_9x2".to_owned()),
             };
             let key = r.block_key(full_id);
             r.block_container(&key, container);

@@ -13,13 +13,13 @@
 use std::sync::RwLock;
 
 use mod_api::{
-    AnalogOutputEvent, BlockEntityPart, BlockEntityRenderBoundingBoxEvent, BlockEntitySubmitEvent,
-    BlockEntityTickEvent, BlockEntityTickPostEvent, BlockEntityTickReply, BlockEntityTicksEvent,
-    BlockEntityUpdateTagEvent, BlockPart, CanPlaceItemEvent, ClientHost, Compound, Direction, Flow,
-    FluidBoxOptions, FluidStack, GameMode, Hand, Host, HostTransaction, ITEMS, Identifier,
-    InteractionResult, ItemDisplayContext, ItemKey, ItemStack, LevelHost, MenuQuickMoveEvent,
-    PlayerRef, Screen, ScreenDrawEvent, ScreenEvent, ScreenTooltipEvent, ServerHost, SoundSource,
-    Tag, UseItemOnEvent, move_resources,
+    AnalogOutputEvent, BlockClick, BlockEntityPart, BlockEntityRenderBoundingBoxEvent,
+    BlockEntitySubmitEvent, BlockEntityTickEvent, BlockEntityTickPostEvent, BlockEntityTickReply,
+    BlockEntityTicksEvent, BlockEntityUpdateTagEvent, BlockPart, CanPlaceItemEvent, ClientHost,
+    Compound, Direction, Flow, FluidBoxOptions, FluidStack, GameMode, Hand, Host, HostTransaction,
+    ITEMS, Identifier, InteractionResult, ItemDisplayContext, ItemKey, ItemStack, LevelHost,
+    MenuQuickMoveEvent, PlayerRef, Screen, ScreenDrawEvent, ScreenEvent, ScreenTooltipEvent,
+    ServerHost, SoundSource, Tag, UseItemOnEvent, UseWithoutItemEvent, move_resources,
 };
 
 use crate::catalog::{
@@ -88,6 +88,7 @@ pub fn current_config() -> GameplayConfig {
 }
 
 /// Shared Part attached to all 183 Botany Pot blocks via `botanypots:botany_pot`.
+#[derive(Clone, Copy)]
 pub struct BotanyPotPart;
 
 impl BotanyPotPart {
@@ -322,15 +323,32 @@ impl BlockPart for BotanyPotPart {
         // Comparator level is tracked in DATA_COMPARATOR (0..=15).
     }
 
+    fn use_without_item(
+        &self,
+        host: &mut dyn ServerHost,
+        event: &mut UseWithoutItemEvent<'_>,
+    ) -> Option<InteractionResult> {
+        Self::handle_pot_use(host, event.click)
+    }
+
     fn use_item_on(
         &self,
         host: &mut dyn ServerHost,
         event: &mut UseItemOnEvent<'_>,
     ) -> Option<InteractionResult> {
-        let player = host.player(event.click.player)?;
+        Self::handle_pot_use(host, event.click)
+    }
+}
+
+impl BotanyPotPart {
+    fn handle_pot_use(
+        host: &mut dyn ServerHost,
+        click: &BlockClick<'_>,
+    ) -> Option<InteractionResult> {
+        let player = host.player(click.player)?;
         let level = player.level(host)?;
-        let pos = event.click.pos;
-        let hand = event.click.hand;
+        let pos = click.pos;
+        let hand = click.hand;
         let is_creative = player.game_mode(host) == Some(GameMode::Creative);
         let be = host.block_entity(level, pos)?;
         let block_id = level.block(host, pos)?.id(host);
@@ -345,7 +363,7 @@ impl BlockPart for BotanyPotPart {
 
         let soil_id = soil_stack.as_ref().map(|s| s.item().id(host));
         let seed_id = seed_stack.as_ref().map(|s| s.item().id(host));
-        let held_stack = event.click.stack.cloned();
+        let held_stack = click.stack.cloned();
         let held_id = held_stack.as_ref().map(|s| s.item().id(host));
 
         let soil_def = soil_id.as_deref().and_then(find_soil);
@@ -479,8 +497,18 @@ impl BlockEntityPart for BotanyPotPart {
             let val = Self::nbt_str(&event.entity.nbt, key).unwrap_or_default();
             tag.insert(key.into(), Tag::String(val.as_str().into()));
         }
-        let growth = event.entity.data.get(DATA_GROWTH).copied().unwrap_or(0);
-        let required = event.entity.data.get(DATA_REQUIRED).copied().unwrap_or(0);
+        let growth = event
+            .entity
+            .data
+            .get(DATA_GROWTH)
+            .copied()
+            .unwrap_or_else(|| Self::nbt_i32(&event.entity.nbt, NBT_GROWTH));
+        let required = event
+            .entity
+            .data
+            .get(DATA_REQUIRED)
+            .copied()
+            .unwrap_or_else(|| Self::nbt_i32(&event.entity.nbt, NBT_REQUIRED));
         let valid = match event.entity.nbt.get(&NBT_VALID.into()) {
             Some(Tag::Int(v)) => *v,
             _ => i32::from(required > 0),
@@ -848,6 +876,19 @@ impl BlockEntityPart for BotanyPotPart {
             outcome.should_export,
         );
         let stage_changed = new_stage != prev_stage;
+        if stage_changed || render_ids_changed || outcome.harvested {
+            // Mirror growth & required into NBT on stage transitions so chunk-send update tags
+            // and `/data get block` always carry exact crop age/progress.
+            let growth_now = event.entity.data[DATA_GROWTH];
+            event
+                .entity
+                .nbt
+                .insert(NBT_GROWTH.into(), Tag::Int(growth_now));
+            event
+                .entity
+                .nbt
+                .insert(NBT_REQUIRED.into(), Tag::Int(required.max(0)));
+        }
         *event.reply = if event.entity.data != before || outcome.harvested || render_ids_changed {
             if stage_changed || render_ids_changed {
                 Self::sync_block_entity(host, pos);
