@@ -94,19 +94,21 @@ impl Hooks for BotanyPots {
     }
 
     fn register_configs(&self, _host: HostSide, event: &mut RegisterConfigsEvent<'_>) {
-        event
-            .configs
-            .push(Config::new("botanypots", ConfigKind::Server, DEFAULT_CONFIG_TOML));
+        event.configs.push(Config::new(
+            "botanypots_wasm",
+            ConfigKind::Server,
+            DEFAULT_CONFIG_TOML,
+        ));
     }
 
     fn config_loading(&self, _host: HostSide, event: &mut ConfigLoadingEvent<'_>) {
-        if event.config.mod_id == "botanypots" {
+        if event.config.mod_id == "botanypots_wasm" {
             apply_config_text(&event.config.text);
         }
     }
 
     fn config_reloading(&self, _host: HostSide, event: &mut ConfigReloadingEvent<'_>) {
-        if event.config.mod_id == "botanypots" {
+        if event.config.mod_id == "botanypots_wasm" {
             apply_config_text(&event.config.text);
         }
     }

@@ -2,9 +2,10 @@
 # Dual-target: uses pure `horizon-mod-api` (no OS/FFI crates, no `[[native.mixin]]`)
 # so the same crate builds for Desktop (Windows/Linux/macOS, wasm or native),
 # Android (ARM64/Vulkan), and best-effort static-linked iOS (ARM64/Metal).
-id = "botanypots"
-name = "Botany Pots"
-version = "0.2.6"
+id = "botanypots_wasm"
+namespaces = ["botanypots"]
+name = "Botany Pots (WASM Edition)"
+version = "0.2.7"
 description = "Full Rust/Horizon port of Botany Pots 21.1.44 (LGPL-2.1-only): all 183 pot variants, 15-slot GUI screen with progress bar & tooltips, Z-fight-free 3D soil + growing crop renderer (with fluid boxes & crop age stages), hopper downward export, exact hitbox shapes, 51 soils, 82 crops (73 vanilla + all 9 saplings/propagules), 6 interactions, bone meal particles/sounds, tool efficiency/durability, and server config."
 authors = ["Darkhax", "Simopich"]
 license = "LGPL-2.1-only"
@@ -19,5 +20,5 @@ license = "LGPL-2.1-only"
 url = "https://github.com/Darkhax-Minecraft/BotanyPots"
 
 [wasm]
-sha512 = "09d59c9124ba3d2d22e66be0386552d8513e1441340248da6e7415b0a40ace05c22b7fc86f026319f61e2ed1f243dfe5ae9df9cc4d47fc3d4d5abb15882397c6"
+sha512 = "dd206f276fb0b870d800b9eb1f05fdd2d7a357ecb53158ad2486b9db874b0f58561a55bb9e544cee5bc7a0b71286811c1c36ae6ab76082e03f64a887c9aa3d1b"
 toolchain = "1.99.1 58cf8f9c35b355199727627d07ae34a4e2846d67"
