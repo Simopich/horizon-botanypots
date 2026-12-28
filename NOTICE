@@ -5,8 +5,9 @@ Original author: Darkhax (DarkhaxDev)
 Original repository: https://github.com/Darkhax-Minecraft/BotanyPots
 Declared license: LGPL-2.1-only (see LICENSE)
 
-This Horizon Rust port was created using horizon-porter (ModdedMCRust) with license-gated
-decompilation (CFR 0.152) of the LGPL-2.1-only JAR for faithful 1:1 gameplay parity.
+This Horizon Rust/WebAssembly port was produced with reference to the LGPL-2.1-only upstream
+data, assets, and decompiled Java source (CFR 0.152) for faithful gameplay parity.
 This port is licensed under LGPL-2.1-only to remain compatible with the original work.
 
-Do not imply endorsement or support by Darkhax or the original Botany Pots contributors.
+Do not imply endorsement or support by Darkhax, the original Botany Pots contributors,
+Mojang Studios, or Microsoft.

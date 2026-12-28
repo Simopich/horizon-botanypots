@@ -657,7 +657,7 @@ impl BlockEntityPart for BotanyPotPart {
             slots: gui_slot_positions(is_hopper),
             inventory_y: 84.0,
             inventory_x: 8.0,
-            own_labels: false,
+            own_labels: true,
             own_background: false,
             recipe_book: None,
             recipe_book_toggle: None,
@@ -669,6 +669,19 @@ impl BlockEntityPart for BotanyPotPart {
         let is_hopper = pot_type.is_hopper();
         let [ox, oy] = event.origin;
         let [bx, by, bw, bh] = Self::bar_rect(is_hopper);
+
+        // Concise labels so long pot variant names never overlap the 4x3 hopper output grid.
+        let title = match pot_type {
+            PotType::Basic => "Botany Pot",
+            PotType::Hopper => "Hopper Pot",
+            PotType::Waxed => "Waxed Pot",
+        };
+        event
+            .draw
+            .text(title, [ox + 8.0, oy + 6.0], 0xFF40_4040, false);
+        event
+            .draw
+            .text("Inventory", [ox + 8.0, oy + 72.0], 0xFF40_4040, false);
 
         // Progress bar backdrop
         event.draw.fill([ox + bx - 1.0, oy + by - 1.0, bw + 2.0, bh + 2.0], 0xFF37_3737);

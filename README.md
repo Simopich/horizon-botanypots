@@ -1,35 +1,39 @@
 # Botany Pots for Horizon (`horizon-botanypots`)
 
-Porting completo in **Rust** di **Botany Pots `21.1.44`** (`LGPL-2.1-only`) per [Horizon](https://playhorizon.dev), generato con il supporto di `horizon-porter` ([ModdedMCRust](https://github.com/Simopich/ModdedMCRust)) tramite decompilazione CFR condizionata alla licenza.
+A full, sandboxed **WebAssembly (`mod.wasm`)** Rust port of **[Botany Pots `21.1.44`](https://github.com/Darkhax-Minecraft/BotanyPots)** (`LGPL-2.1-only`) by Darkhax for [Horizon](https://playhorizon.dev) (Minecraft `26.4.1`).
 
-## Cosa include la **`v0.2.5`** (verificata live + screenshot reali 3D/GUI su Horizon `26.4.1`!)
-- **183 varianti di vasi** (`61` materiali × `basic`, `hopper`, `waxed`) con asset originali LGPL-2.1, **183 definizioni item MC `26.4.1`**, **hitbox esatta** (`[2, 0, 2, 14, 8, 14]`), **244 ricette di crafting** e drop automatico di tutti i 15 slot alla rottura.
-- **GUI completa a 15 slot (`ModContainer` + `Screen`):**
-  - layout pixel-accurate da `BotanyPotMenu.java` (Basic/Waxed: terra `(80,48)`, seme `(80,22)`; Hopper: tool `(18,35)`, terra `(44,48)`, seme `(44,22)`, griglia 4×3 output `(80+col*18, 17+row*18)`);
-  - **barra di crescita animata** (verde → oro quando `READY`, blu per `WAXED`) con **tooltip al passaggio** (`%`, `growth / required ticks`);
-  - **shift-click (`menu_quick_move`)**.
-- **Renderer 3D in-world senza Z-fighting (`block_entity_submit` + `block_entity_update_tag`):**
-  - disegna il **vero blocco terreno 3D** dentro la cavità interna del vaso (`[3..13, 1..7, 3..13]` con leggero inset anti-Z-fighting) — e **`fluid_box` traslucido/luminoso** per `water_bucket`/secchi pesce e `lava_bucket` + fallback `draw.item`;
-  - disegna la **vera coltura 3D che cresce progressivamente** (piante/sapling `0.40 → 0.72` come `BotanyPotRenderer.java`; blocchi pieni come melone/zucca/cactus `0.30 → 0.56`) con le **proprietà `age` reali** (es. il grano diventa dorato man mano che matura!);
-  - **pulizia ghost automatica**: `block_entity_update_tag` invia sempre `bp_soil`/`bp_crop` (stringa vuota quando rimossi) + `bp_valid`, così rimuovere terra o seme aggiorna subito il vaso;
-  - usa **`draw.keep()`** per cachare la geometria su GPU finché stato/stage non cambiano (ottimizzato per Desktop, Android Vulkan e iOS Metal).
-- **Automazione Hopper reale:** auto-raccolta nei 12 slot interni (`3..15`) + **esportazione automatica verso contenitori/hopper sottostanti** via `ITEMS` capability (`block_entity_tick_post` con flag `DATA_EXPORT_READY` e `host.transaction`), usura tool (`damage_harvest_tool`) e lettura del livello reale di **`minecraft:efficiency`** da NBT.
-- **Tutti i 51 terreni vanilla**, **82 colture** (**73 vanilla** + **tutti i 9 sapling/propaguli** integrati in stile Botany Trees per il loop Skyblock: `oak`, `spruce`, `birch`, `jungle`, `acacia`, `dark_oak`, `cherry`, `pale_oak`, `mangrove_propagule` con drop di tronchi, bastoncini, sapling, foglie e mele per oak/dark_oak), **6 interazioni tasto destro** con suoni originali.
-- **Bone meal esatto** (`400..=600` tick, tetto `required - 20`, cooldown, **particelle `level_event(2011)`**, suono originale, gratis in Creative).
-- **Configurazione server** (`config/botanypots-server.toml`) e **comparator `0..=15`**.
-- **Compatibilità multipiattaforma:** `side = "both"`, solo `horizon-mod-api` puro, zero crate OS/FFI, zero `[[native.mixin]]`.
+Built on pure `horizon-mod-api` (no OS/FFI crates, no `[[native.mixin]]`) so the same crate targets **Desktop** (Windows / Linux / macOS), **Android** (ARM64 / Vulkan), and best-effort static **iOS** (ARM64 / Metal).
 
-## Come provarla su Horizon
-1. Scarica **`botanypots.hmod`** dalla [release privata `v0.2.5`](https://github.com/Simopich/horizon-botanypots/releases/tag/v0.2.5).
-2. Sostituisci il file in `<istanza>/horizon-mods/botanypots.hmod`.
-3. Assicurati che `<istanza>/horizon-mods.txt` contenga `mod.botanypots:true`.
-4. In gioco:
-   - piazza un vaso (es. `botanypots:terracotta_botany_pot` o `botanypots:terracotta_hopper_botany_pot`);
-   - **tasto destro** apre la **GUI completa** (trascina o shift-click per terra, seme e tool);
-   - vedrai subito **terra/acqua/lava e la pianta 3D crescere nel vaso**;
-   - **bone meal** fa partire le particelle e accelera la crescita; sui vasi `basic` pronti, tasto destro raccoglie subito; sui vasi `hopper` sopra una chest gli item scendono da soli.
+## Features (`v0.2.6`)
 
-## Build & Verifica
+- **All 183 pot variants** (`61` materials × `basic`, `hopper`, `waxed`) with original `LGPL-2.1-only` assets, `183` Minecraft `26.4.1` item model definitions, exact hitbox (`[2, 0, 2, 14, 8, 14]`), `244` crafting recipes, and automatic container drops on break.
+- **Full interactive GUI (`minecraft:generic_9x2` transport, 15 active slots + 3 hidden):**
+  - Pixel-accurate slot layout matching `BotanyPotMenu.java` (Basic/Waxed: soil `(80, 48)`, seed `(80, 22)`; Hopper: tool `(18, 35)`, soil `(44, 48)`, seed `(44, 22)`, 4×3 output grid `(80 + col*18, 17 + row*18)`).
+  - Clean non-overlapping labels (`Botany Pot` / `Hopper Pot` / `Waxed Pot` + `Inventory`).
+  - Live vertical progress bar (green while growing, gold when ready, blue when waxed) with percentage readout and hover tooltip (`growth / required ticks`).
+  - Opens on both empty-hand (`use_without_item`) and held-item (`use_item_on`) right-click; supports shift-click (`menu_quick_move`).
+- **Z-fight-free 3D in-world renderer (`block_entity_submit` + `block_entity_update_tag`):**
+  - Renders the real 3D soil block strictly inside the hollow cavity (`[3..13, 1..7, 3..13]` with anti-Z-fighting inset) — plus translucent/emissive `fluid_box` rendering for `water_bucket` (and fish buckets) and `lava_bucket`, with `draw.item` fallback.
+  - Smoothly scales growing crops (`0.40 → 0.72` for plants/saplings matching `BotanyPotRenderer.java`; `0.30 → 0.56` for full-cube crops such as melon, pumpkin, and cactus) using real block `age` properties.
+  - Clears removed soil/crop tags on update (`""` + `bp_valid`) to prevent ghost geometry, mirrors `bp_growth`/`bp_required` into NBT on stage transitions, and caches geometry on GPU with `draw.keep()`.
+- **Real Hopper automation:** resolves each placed block's real `PotType` (`Basic` / `Hopper` / `Waxed`) in `block_entity_tick`, auto-harvests into internal storage slots `3..15`, and exports downward via the `ITEMS` capability (`block_entity_tick_post` with `DATA_EXPORT_READY` and `host.transaction`). Includes `damage_harvest_tool` durability wear and real NBT `minecraft:efficiency` level parsing.
+- **51 vanilla soils & 82 crops:** all 73 vanilla Botany Pots `21.1.44` crops (including `melon_seeds`/`pumpkin_seeds` fixes and multi-drop tables) **plus built-in support for all 9 vanilla saplings/propagules** (`oak`, `spruce`, `birch`, `jungle`, `acacia`, `dark_oak`, `cherry`, `pale_oak`, `mangrove_propagule`) dropping logs, sticks, saplings, leaves, and apples (oak/dark oak).
+- **6 right-click pot interactions** (shovel pathing, hoe tilling, water/lava transformations) with original sounds.
+- **Exact bone meal behavior:** adds `400..=600` growth ticks (capped at `required - 20`), 5-tick cooldown, vanilla particles (`level_event(2011)`), sound, and free creative use.
+- **Comparator output (`0..=15`) & server config** (`config/botanypots-server.toml`: `global_growth_modifier`, `damage_harvest_tool`, `efficiency_growth_modifier`, `hopper_export_interval_ticks`).
+
+## Installation
+
+1. Download **`botanypots.hmod`** from the [Releases](https://github.com/Simopich/horizon-botanypots/releases) page.
+2. Place it into `<horizon-instance>/horizon-mods/botanypots.hmod`.
+3. Ensure `<horizon-instance>/horizon-mods.txt` contains `mod.botanypots:true`.
+
+*(Note: This is an independent sandboxed WebAssembly port using the `botanypots:*` block namespace. Do not enable it simultaneously with another mod declaring the same `botanypots:*` blocks.)*
+
+## Build & Verification
+
+Pinned to Horizon SDK `32847fd831fbc510add5a2596e3350a8df2d0790` (Minecraft `26.4.1`, Rust `1.99.1`):
+
 ```sh
 cargo +1.99.1 test
 cargo +1.99.1 clippy --all-targets -- -D warnings
@@ -38,5 +42,14 @@ cargo +1.99.1 horizon-mod build --wasm
 cargo +1.99.1 horizon-mod check target/horizon-mod/botanypots.hmod
 ```
 
-## Licenza
-Licenza **`LGPL-2.1-only`** come l'opera originale (vedi [LICENSE](LICENSE) e [NOTICE](NOTICE)).
+Verified with:
+- Unit & `FakeHost` integration tests (`11/11` passing).
+- Live `horizon-server` (`26.4.1`) world tests: zero mod/data warnings on boot, multi-cycle hopper auto-harvest & downward chest export, ghost NBT clearing, and waxed pot freeze.
+- Real 1280×720 screenshots captured in `horizon-client` (overview, close-up wheat/fluids/cactus/sapling, top-down cavity Z-fighting check, and open `Hopper Pot` GUI).
+- Asset scan: `0/65` PNG exact SHA-256 matches against Minecraft `26.4.1` textures.
+
+## Credits & License
+
+- Original mod: **[Botany Pots](https://github.com/Darkhax-Minecraft/BotanyPots)** (`v21.1.44`, Minecraft `1.21.1`) by **Darkhax** (`LGPL-2.1-only`).
+- Corresponding source, original copyright notices, and disclosures ship in this repository ([LICENSE](LICENSE), [NOTICE](NOTICE), [PORT.md](PORT.md)).
+- This port is licensed under **`LGPL-2.1-only`**. Not affiliated with or endorsed by Darkhax, Mojang Studios, or Microsoft.
