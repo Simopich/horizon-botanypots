@@ -361,9 +361,16 @@ pub fn resolve_soil_display(soil_id: &str) -> SoilDisplay<'_> {
     }
 }
 
-/// Returns `(vanilla_block_id, optional_max_age)` for rendering a crop block inside the pot.
+/// Returns `(block_id, optional_max_age)` for rendering a crop block inside the pot.
+///
+/// Namespaced crop IDs (such as `sky_orchards:dirt_sapling` or config-defined custom crops)
+/// are preserved as-is; un-namespaced vanilla IDs are prefixed with `minecraft:`.
 pub fn crop_block_display(crop_id: &str) -> (String, Option<u8>) {
-    let block = format!("minecraft:{crop_id}");
+    let block = if crop_id.contains(':') {
+        crop_id.to_owned()
+    } else {
+        format!("minecraft:{crop_id}")
+    };
     let max_age = match crop_id {
         "wheat" | "carrots" | "potatoes" => Some(7),
         "beetroots" | "nether_wart" | "sweet_berry_bush" => Some(3),

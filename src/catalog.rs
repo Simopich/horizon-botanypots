@@ -2,6 +2,7 @@
 //!
 //! Covers all 183 pot block IDs, all 51 vanilla soils, all 73 vanilla crops plus
 //! all 9 vanilla saplings/propagules (built-in Botany Trees support for Skyblock),
+//! all 10 Sky Orchards resource saplings (`sky_orchards:<tier>_sapling`),
 //! and all 6 vanilla pot interactions.
 
 /// All 183 Botany Pot block IDs (61 materials × basic, hopper, waxed).
@@ -263,8 +264,8 @@ pub struct CropDef {
     pub primary_drop: &'static str,
 }
 
-/// Soil sets shared by vanilla saplings/propagules (built-in Botany Trees support).
-const SAPLING_SOILS: &[&str] = &[
+/// Soil sets shared by vanilla and modded saplings/propagules (built-in Botany Trees support).
+pub const SAPLING_SOILS: &[&str] = &[
     "minecraft:coarse_dirt",
     "minecraft:dirt",
     "minecraft:farmland",
@@ -277,7 +278,36 @@ const SAPLING_SOILS: &[&str] = &[
     "minecraft:rooted_dirt",
 ];
 
-pub const CROPS: [CropDef; 82] = [
+/// A single probabilistic drop entry used by modded (Sky Orchards) and config-defined custom crops.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CropDrop {
+    pub item_id: String,
+    pub count: u32,
+    pub chance: f32,
+}
+
+/// Static Sky Orchards resource sapling tier specification (mirrors `horizon-sky-orchards`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SkyOrchardTier {
+    pub tier: &'static str,
+    pub grow_time: i32,
+}
+
+/// All 10 Sky Orchards tiers with SkyFactory 4-style growth progression (240..=480 ticks).
+pub const SKY_ORCHARD_TIERS: [SkyOrchardTier; 10] = [
+    SkyOrchardTier { tier: "dirt", grow_time: 240 },
+    SkyOrchardTier { tier: "petrified", grow_time: 260 },
+    SkyOrchardTier { tier: "clay", grow_time: 280 },
+    SkyOrchardTier { tier: "gravel", grow_time: 300 },
+    SkyOrchardTier { tier: "sand", grow_time: 320 },
+    SkyOrchardTier { tier: "coal", grow_time: 360 },
+    SkyOrchardTier { tier: "copper", grow_time: 380 },
+    SkyOrchardTier { tier: "iron", grow_time: 420 },
+    SkyOrchardTier { tier: "gold", grow_time: 450 },
+    SkyOrchardTier { tier: "diamond", grow_time: 480 },
+];
+
+pub const CROPS: [CropDef; 92] = [
     CropDef { id: "allium", seeds: &["minecraft:allium"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:allium" },
     CropDef { id: "azalea", seeds: &["minecraft:azalea"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:azalea" },
     CropDef { id: "azure_bluet", seeds: &["minecraft:azure_bluet"], valid_soils: &["minecraft:coarse_dirt", "minecraft:dirt", "minecraft:farmland", "minecraft:grass_block", "minecraft:moss_block", "minecraft:mud", "minecraft:muddy_mangrove_roots", "minecraft:mycelium", "minecraft:podzol", "minecraft:rooted_dirt"], grow_time: 1200, primary_drop: "minecraft:azure_bluet" },
@@ -361,6 +391,17 @@ pub const CROPS: [CropDef; 82] = [
     CropDef { id: "oak_sapling", seeds: &["minecraft:oak_sapling"], valid_soils: SAPLING_SOILS, grow_time: 1200, primary_drop: "minecraft:oak_log" },
     CropDef { id: "pale_oak_sapling", seeds: &["minecraft:pale_oak_sapling"], valid_soils: SAPLING_SOILS, grow_time: 1200, primary_drop: "minecraft:pale_oak_log" },
     CropDef { id: "spruce_sapling", seeds: &["minecraft:spruce_sapling"], valid_soils: SAPLING_SOILS, grow_time: 1200, primary_drop: "minecraft:spruce_log" },
+    // Built-in Sky Orchards support (all 10 resource sapling tiers; soft item lookup).
+    CropDef { id: "sky_orchards:dirt_sapling", seeds: &["sky_orchards:dirt_sapling"], valid_soils: SAPLING_SOILS, grow_time: 240, primary_drop: "sky_orchards:dirt_acorn" },
+    CropDef { id: "sky_orchards:petrified_sapling", seeds: &["sky_orchards:petrified_sapling"], valid_soils: SAPLING_SOILS, grow_time: 260, primary_drop: "sky_orchards:petrified_acorn" },
+    CropDef { id: "sky_orchards:clay_sapling", seeds: &["sky_orchards:clay_sapling"], valid_soils: SAPLING_SOILS, grow_time: 280, primary_drop: "sky_orchards:clay_acorn" },
+    CropDef { id: "sky_orchards:gravel_sapling", seeds: &["sky_orchards:gravel_sapling"], valid_soils: SAPLING_SOILS, grow_time: 300, primary_drop: "sky_orchards:gravel_acorn" },
+    CropDef { id: "sky_orchards:sand_sapling", seeds: &["sky_orchards:sand_sapling"], valid_soils: SAPLING_SOILS, grow_time: 320, primary_drop: "sky_orchards:sand_acorn" },
+    CropDef { id: "sky_orchards:coal_sapling", seeds: &["sky_orchards:coal_sapling"], valid_soils: SAPLING_SOILS, grow_time: 360, primary_drop: "sky_orchards:coal_acorn" },
+    CropDef { id: "sky_orchards:copper_sapling", seeds: &["sky_orchards:copper_sapling"], valid_soils: SAPLING_SOILS, grow_time: 380, primary_drop: "sky_orchards:copper_acorn" },
+    CropDef { id: "sky_orchards:iron_sapling", seeds: &["sky_orchards:iron_sapling"], valid_soils: SAPLING_SOILS, grow_time: 420, primary_drop: "sky_orchards:iron_acorn" },
+    CropDef { id: "sky_orchards:gold_sapling", seeds: &["sky_orchards:gold_sapling"], valid_soils: SAPLING_SOILS, grow_time: 450, primary_drop: "sky_orchards:gold_acorn" },
+    CropDef { id: "sky_orchards:diamond_sapling", seeds: &["sky_orchards:diamond_sapling"], valid_soils: SAPLING_SOILS, grow_time: 480, primary_drop: "sky_orchards:diamond_acorn" },
 ];
 
 /// Pot right-click transformation (`data/botanypots/recipe/minecraft/interaction/*.json`).
@@ -390,6 +431,193 @@ pub fn find_soil(item_id: &str) -> Option<&'static SoilDef> {
 
 pub fn find_crop_by_seed(seed_id: &str) -> Option<&'static CropDef> {
     CROPS.iter().find(|c| c.seeds.contains(&seed_id))
+}
+
+/// Returns the probabilistic bonus drops for a `sky_orchards:<tier>_sapling` crop.
+///
+/// The primary drop (`<tier>_acorn`, 1× guaranteed) is emitted separately via `CropDef::primary_drop`.
+/// These entries add:
+/// - `<tier>_acorn` (1, 75% chance -> 1–2 total acorns per harvest)
+/// - `<tier>_resin` (1, 50% chance)
+/// - `<tier>_sapling` (1, 10% chance)
+/// - `minecraft:stick` (1, 50% chance)
+pub fn sky_orchards_bonus_drops(crop_id: &str) -> Option<Vec<CropDrop>> {
+    let tier = crop_id
+        .strip_prefix("sky_orchards:")?
+        .strip_suffix("_sapling")?;
+    if !SKY_ORCHARD_TIERS.iter().any(|t| t.tier == tier) {
+        return None;
+    }
+    Some(vec![
+        CropDrop {
+            item_id: format!("sky_orchards:{tier}_acorn"),
+            count: 1,
+            chance: 0.75,
+        },
+        CropDrop {
+            item_id: format!("sky_orchards:{tier}_resin"),
+            count: 1,
+            chance: 0.50,
+        },
+        CropDrop {
+            item_id: format!("sky_orchards:{tier}_sapling"),
+            count: 1,
+            chance: 0.10,
+        },
+        CropDrop {
+            item_id: "minecraft:stick".to_owned(),
+            count: 1,
+            chance: 0.50,
+        },
+    ])
+}
+
+/// Expand soil category names (e.g. `"dirt"`, `"sand"`, `"nether"`, `"water"`) and explicit
+/// namespaced soil IDs into a deduplicated list of soil item IDs.
+pub fn expand_soil_categories(entries: &[String]) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut push_unique = |id: &str| {
+        if !out.iter().any(|existing| existing == id) {
+            out.push(id.to_owned());
+        }
+    };
+    for raw in entries {
+        let entry = raw.trim();
+        if entry.is_empty() {
+            continue;
+        }
+        if entry.contains(':') {
+            push_unique(entry);
+            continue;
+        }
+        match entry.to_ascii_lowercase().as_str() {
+            "dirt" | "sapling" | "grass" => {
+                for s in SAPLING_SOILS {
+                    push_unique(s);
+                }
+            }
+            "sand" => {
+                for s in ["minecraft:sand", "minecraft:red_sand"] {
+                    push_unique(s);
+                }
+            }
+            "nether" | "fungus" => {
+                for s in [
+                    "minecraft:crimson_nylium",
+                    "minecraft:dirt",
+                    "minecraft:farmland",
+                    "minecraft:mycelium",
+                    "minecraft:netherrack",
+                    "minecraft:soul_soil",
+                    "minecraft:warped_nylium",
+                ] {
+                    push_unique(s);
+                }
+            }
+            "soul" => {
+                for s in ["minecraft:soul_sand", "minecraft:soul_soil"] {
+                    push_unique(s);
+                }
+            }
+            "water" | "aquatic" => {
+                for s in [
+                    "minecraft:axolotl_bucket",
+                    "minecraft:cod_bucket",
+                    "minecraft:pufferfish_bucket",
+                    "minecraft:salmon_bucket",
+                    "minecraft:tadpole_bucket",
+                    "minecraft:tropical_fish_bucket",
+                    "minecraft:water_bucket",
+                ] {
+                    push_unique(s);
+                }
+            }
+            "end" => push_unique("minecraft:end_stone"),
+            "sculk" => {
+                for s in ["minecraft:sculk", "minecraft:sculk_catalyst"] {
+                    push_unique(s);
+                }
+            }
+            "jungle" => {
+                for s in ["minecraft:jungle_log", "minecraft:jungle_wood"] {
+                    push_unique(s);
+                }
+            }
+            "stone" => {
+                for s in [
+                    "minecraft:andesite",
+                    "minecraft:deepslate",
+                    "minecraft:diorite",
+                    "minecraft:granite",
+                    "minecraft:stone",
+                    "minecraft:tuff",
+                ] {
+                    push_unique(s);
+                }
+            }
+            "snow" => {
+                for s in [
+                    "minecraft:powder_snow_bucket",
+                    "minecraft:snow",
+                    "minecraft:snow_block",
+                    "minecraft:snowball",
+                ] {
+                    push_unique(s);
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Unified crop lookup result covering both built-in catalog crops and config-defined custom crops.
+#[derive(Debug, Clone, PartialEq)]
+pub enum CropMatch<'a> {
+    Builtin(&'static CropDef),
+    Custom(&'a crate::config::CustomCropDef),
+}
+
+impl<'a> CropMatch<'a> {
+    pub fn id(&self) -> &str {
+        match self {
+            Self::Builtin(c) => c.id,
+            Self::Custom(c) => &c.seed,
+        }
+    }
+
+    pub fn display_block(&self) -> &str {
+        match self {
+            Self::Builtin(c) => c.id,
+            Self::Custom(c) => c.display_block.as_deref().unwrap_or(&c.seed),
+        }
+    }
+
+    pub fn grow_time(&self) -> i32 {
+        match self {
+            Self::Builtin(c) => c.grow_time,
+            Self::Custom(c) => c.growth_ticks,
+        }
+    }
+
+    pub fn accepts_soil(&self, soil_id: &str) -> bool {
+        match self {
+            Self::Builtin(c) => crop_accepts_soil(c, soil_id),
+            Self::Custom(c) => c.valid_soils.iter().any(|s| s == soil_id),
+        }
+    }
+}
+
+/// Resolve a seed item ID against config-defined custom crops first (allowing modpack overrides),
+/// then the built-in catalog (vanilla crops, vanilla saplings, and Sky Orchards saplings).
+pub fn resolve_crop_by_seed<'a>(
+    seed_id: &str,
+    custom_crops: &'a [crate::config::CustomCropDef],
+) -> Option<CropMatch<'a>> {
+    if let Some(custom) = custom_crops.iter().find(|c| c.seed == seed_id) {
+        return Some(CropMatch::Custom(custom));
+    }
+    find_crop_by_seed(seed_id).map(CropMatch::Builtin)
 }
 
 /// Resolve a seed item ID to its canonical crop ID used for 3D block rendering.

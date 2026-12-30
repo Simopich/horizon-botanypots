@@ -23,8 +23,8 @@ use mod_api::{
 };
 
 use crate::catalog::{
-    POT_BLOCK_PATHS, crop_accepts_soil, crop_block_display_id_from_seed, find_crop_by_seed,
-    find_interaction, find_soil,
+    CropMatch, POT_BLOCK_PATHS, crop_block_display_id_from_seed, find_interaction, find_soil,
+    resolve_crop_by_seed, sky_orchards_bonus_drops,
 };
 use crate::config::GameplayConfig;
 use crate::rules::{
@@ -163,6 +163,52 @@ impl BotanyPotPart {
         x = x.wrapping_mul(0xBF58_476D_1CE4_E5B9);
         x ^= x >> 27;
         ((x >> 40) as f32) / ((1u32 << 24) as f32)
+    }
+
+    fn collect_harvest_drops(
+        crop: &CropMatch<'_>,
+        rolls: u32,
+        pos: [i32; 3],
+        rng_seed: i32,
+    ) -> Vec<(String, u32)> {
+        let mut out = Vec::new();
+        if rolls == 0 {
+            return out;
+        }
+        match crop {
+            CropMatch::Builtin(c) => {
+                out.push((c.primary_drop.to_owned(), rolls));
+                if let Some(bonus_drops) = sky_orchards_bonus_drops(c.id) {
+                    for (idx, drop) in bonus_drops.into_iter().enumerate() {
+                        if drop.chance >= 1.0
+                            || Self::next_unit_rng(
+                                pos,
+                                rng_seed.wrapping_add((idx as i32).wrapping_mul(31) + 7),
+                            ) < drop.chance
+                        {
+                            out.push((drop.item_id, drop.count.saturating_mul(rolls)));
+                        }
+                    }
+                } else {
+                    for (extra_id, extra_n) in extra_harvest_drops(c.id) {
+                        out.push(((*extra_id).to_owned(), extra_n.saturating_mul(rolls)));
+                    }
+                }
+            }
+            CropMatch::Custom(c) => {
+                for (idx, drop) in c.drops.iter().enumerate() {
+                    if drop.chance >= 1.0
+                        || Self::next_unit_rng(
+                            pos,
+                            rng_seed.wrapping_add((idx as i32).wrapping_mul(31) + 7),
+                        ) < drop.chance
+                    {
+                        out.push((drop.item_id.clone(), drop.count.saturating_mul(rolls)));
+                    }
+                }
+            }
+        }
+        out
     }
 
     fn insert_into_storage(
@@ -367,15 +413,17 @@ impl BotanyPotPart {
         let held_id = held_stack.as_ref().map(|s| s.item().id(host));
 
         let soil_def = soil_id.as_deref().and_then(find_soil);
-        let crop_def = seed_id.as_deref().and_then(find_crop_by_seed);
-        let valid_pair = match (soil_def, crop_def) {
-            (Some(s), Some(c)) => crop_accepts_soil(c, s.item_id),
+        let crop_def = seed_id
+            .as_deref()
+            .and_then(|id| resolve_crop_by_seed(id, &cfg.custom_crops));
+        let valid_pair = match (soil_def, crop_def.as_ref()) {
+            (Some(s), Some(c)) => c.accepts_soil(s.item_id),
             _ => false,
         };
         let eff_lvl = Self::tool_efficiency_level(host, tool_stack.as_ref());
         let required = if valid_pair {
             required_growth_ticks(
-                crop_def.unwrap().grow_time,
+                crop_def.as_ref().unwrap().grow_time(),
                 soil_def.unwrap().growth_modifier,
                 eff_lvl,
                 0.0,
@@ -390,17 +438,17 @@ impl BotanyPotPart {
         if pot_type == PotType::Basic
             && state.can_harvest(soil_def.is_some(), valid_pair, required)
         {
-            let crop = crop_def.unwrap();
+            let crop = crop_def.as_ref().unwrap();
             let soil = soil_def.unwrap();
             let y = total_yield(1.0, 1.0, soil.yield_modifier, 0.0);
             let u = Self::next_unit_rng(pos, data[DATA_GROWTH]);
             let rolls = determine_roll_count(y, u);
+            let drops = Self::collect_harvest_drops(crop, rolls, pos, data[DATA_GROWTH]);
             state.reset();
             Self::write_pot_state(&mut data, &state, required, 0, false);
             let _ = be.set_data_slots(host, data);
-            Self::spawn_drop(host, level, pos, crop.primary_drop, rolls);
-            for (extra_id, extra_n) in extra_harvest_drops(crop.id) {
-                Self::spawn_drop(host, level, pos, extra_id, extra_n.saturating_mul(rolls));
+            for (drop_id, drop_n) in drops {
+                Self::spawn_drop(host, level, pos, &drop_id, drop_n);
             }
             let at = [pos[0] as f64 + 0.5, pos[1] as f64 + 0.5, pos[2] as f64 + 0.5];
             level.play_sound(host, "minecraft:block.crop.break", at, SoundSource::Blocks, 0.8, 1.0);
@@ -758,9 +806,12 @@ impl BlockEntityPart for BotanyPotPart {
             return Flow::Continue;
         }
         Self::ensure_items(&mut event.entity.items);
+        let cfg = current_config();
         let target_slot = if find_soil(&item_id).is_some() && event.entity.items[SOIL_SLOT].is_none() {
             Some(SOIL_SLOT)
-        } else if find_crop_by_seed(&item_id).is_some() && event.entity.items[SEED_SLOT].is_none() {
+        } else if resolve_crop_by_seed(&item_id, &cfg.custom_crops).is_some()
+            && event.entity.items[SEED_SLOT].is_none()
+        {
             Some(SEED_SLOT)
         } else if Self::is_harvest_tool(&item_id) && event.entity.items[TOOL_SLOT].is_none() {
             Some(TOOL_SLOT)
@@ -805,15 +856,17 @@ impl BlockEntityPart for BotanyPotPart {
         let tool_ref = event.entity.items[TOOL_SLOT].as_ref();
 
         let soil_def = soil_id.as_deref().and_then(find_soil);
-        let crop_def = seed_id.as_deref().and_then(find_crop_by_seed);
-        let valid_pair = match (soil_def, crop_def) {
-            (Some(s), Some(c)) => crop_accepts_soil(c, s.item_id),
+        let crop_def = seed_id
+            .as_deref()
+            .and_then(|id| resolve_crop_by_seed(id, &cfg.custom_crops));
+        let valid_pair = match (soil_def, crop_def.as_ref()) {
+            (Some(s), Some(c)) => c.accepts_soil(s.item_id),
             _ => false,
         };
         let eff_lvl = Self::tool_efficiency_level(host, tool_ref);
         let required = if valid_pair {
             required_growth_ticks(
-                crop_def.unwrap().grow_time,
+                crop_def.as_ref().unwrap().grow_time(),
                 soil_def.unwrap().growth_modifier,
                 eff_lvl,
                 0.0,
@@ -834,19 +887,14 @@ impl BlockEntityPart for BotanyPotPart {
         );
 
         if outcome.harvested
-            && let (Some(soil), Some(crop)) = (soil_def, crop_def)
+            && let (Some(soil), Some(crop)) = (soil_def, crop_def.as_ref())
         {
             let y = total_yield(1.0, 1.0, soil.yield_modifier, 0.0);
             let u = Self::next_unit_rng(pos, before[DATA_GROWTH]);
             let rolls = determine_roll_count(y, u);
-            Self::insert_into_storage(host, &mut event.entity.items, crop.primary_drop, rolls);
-            for (extra_id, extra_n) in extra_harvest_drops(crop.id) {
-                Self::insert_into_storage(
-                    host,
-                    &mut event.entity.items,
-                    extra_id,
-                    extra_n.saturating_mul(rolls),
-                );
+            let drops = Self::collect_harvest_drops(crop, rolls, pos, before[DATA_GROWTH]);
+            for (drop_id, drop_n) in drops {
+                Self::insert_into_storage(host, &mut event.entity.items, &drop_id, drop_n);
             }
             Self::maybe_damage_tool(&mut event.entity.items[TOOL_SLOT], &cfg);
         }
@@ -856,9 +904,14 @@ impl BlockEntityPart for BotanyPotPart {
         let prev_soil = Self::nbt_str(&event.entity.nbt, NBT_SOIL);
         let prev_crop = Self::nbt_str(&event.entity.nbt, NBT_CROP);
         let prev_valid = Self::nbt_i32(&event.entity.nbt, NBT_VALID) != 0;
-        let next_crop = seed_id
-            .as_deref()
-            .map(|id| crop_block_display_id_from_seed(id).to_owned());
+        let next_crop = crop_def
+            .as_ref()
+            .map(|c| c.display_block().to_owned())
+            .or_else(|| {
+                seed_id
+                    .as_deref()
+                    .map(|id| crop_block_display_id_from_seed(id).to_owned())
+            });
         let render_ids_changed =
             prev_soil != soil_id || prev_crop != next_crop || prev_valid != valid_pair;
         if render_ids_changed {

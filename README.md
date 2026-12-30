@@ -4,7 +4,7 @@ A full, sandboxed **WebAssembly (`mod.wasm`)** Rust port of **[Botany Pots `21.1
 
 Built on pure `horizon-mod-api` (no OS/FFI crates, no `[[native.mixin]]`) so the same crate targets **Desktop** (Windows / Linux / macOS), **Android** (ARM64 / Vulkan), and best-effort static **iOS** (ARM64 / Metal).
 
-## Features (`v0.2.6`)
+## Features (`v0.2.9`)
 
 - **All 183 pot variants** (`61` materials × `basic`, `hopper`, `waxed`) with original `LGPL-2.1-only` assets, `183` Minecraft `26.4.1` item model definitions, exact hitbox (`[2, 0, 2, 14, 8, 14]`), `244` crafting recipes, and automatic container drops on break.
 - **Full interactive GUI (`minecraft:generic_9x2` transport, 15 active slots + 3 hidden):**
@@ -17,10 +17,11 @@ Built on pure `horizon-mod-api` (no OS/FFI crates, no `[[native.mixin]]`) so the
   - Smoothly scales growing crops (`0.40 → 0.72` for plants/saplings matching `BotanyPotRenderer.java`; `0.30 → 0.56` for full-cube crops such as melon, pumpkin, and cactus) using real block `age` properties.
   - Clears removed soil/crop tags on update (`""` + `bp_valid`) to prevent ghost geometry, mirrors `bp_growth`/`bp_required` into NBT on stage transitions, and caches geometry on GPU with `draw.keep()`.
 - **Real Hopper automation:** resolves each placed block's real `PotType` (`Basic` / `Hopper` / `Waxed`) in `block_entity_tick`, auto-harvests into internal storage slots `3..15`, and exports downward via the `ITEMS` capability (`block_entity_tick_post` with `DATA_EXPORT_READY` and `host.transaction`). Includes `damage_harvest_tool` durability wear and real NBT `minecraft:efficiency` level parsing.
-- **51 vanilla soils & 82 crops:** all 73 vanilla Botany Pots `21.1.44` crops (including `melon_seeds`/`pumpkin_seeds` fixes and multi-drop tables) **plus built-in support for all 9 vanilla saplings/propagules** (`oak`, `spruce`, `birch`, `jungle`, `acacia`, `dark_oak`, `cherry`, `pale_oak`, `mangrove_propagule`) dropping logs, sticks, saplings, leaves, and apples (oak/dark oak).
+- **51 vanilla soils & 92 crops:** all 73 vanilla Botany Pots `21.1.44` crops (including `melon_seeds`/`pumpkin_seeds` fixes and multi-drop tables), **all 9 vanilla saplings/propagules** (`oak`, `spruce`, `birch`, `jungle`, `acacia`, `dark_oak`, `cherry`, `pale_oak`, `mangrove_propagule`) dropping logs, sticks, saplings, leaves, and apples (oak/dark oak), **plus all 10 Sky Orchards resource saplings** (`dirt`, `petrified`, `clay`, `gravel`, `sand`, `coal`, `copper`, `iron`, `gold`, `diamond`) with SkyFactory 4-style `240–480` tick progression, acorns (1–2), resin (~50%), sapling (~10%), and sticks (~50%) using soft item lookup so Botany Pots works gracefully with or without Sky Orchards installed.
+- **Extensible `[[custom_crops]]` server config:** add any modded sapling or crop in `config/botanypots_wasm-server.toml` without recompiling (`seed`, `soil_categories`/`soils`, `growth_ticks`, `drops` as `"item"`, `"item:count"`, or `"item:count:chance"`, and optional `display_block`).
 - **6 right-click pot interactions** (shovel pathing, hoe tilling, water/lava transformations) with original sounds.
 - **Exact bone meal behavior:** adds `400..=600` growth ticks (capped at `required - 20`), 5-tick cooldown, vanilla particles (`level_event(2011)`), sound, and free creative use.
-- **Comparator output (`0..=15`) & server config** (`config/botanypots-server.toml`: `global_growth_modifier`, `damage_harvest_tool`, `efficiency_growth_modifier`, `hopper_export_interval_ticks`).
+- **Comparator output (`0..=15`) & server config** (`config/botanypots_wasm-server.toml`: `global_growth_modifier`, `damage_harvest_tool`, `efficiency_growth_modifier`, `hopper_export_interval_ticks`, and optional `[[custom_crops]]` entries).
 
 ## Installation
 

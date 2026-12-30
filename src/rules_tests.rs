@@ -15,7 +15,7 @@ use crate::rules::{
 fn catalog_matches_botany_pots_21_1_44_counts() {
     assert_eq!(POT_BLOCK_PATHS.len(), 183);
     assert_eq!(SOILS.len(), 51);
-    assert_eq!(CROPS.len(), 82);
+    assert_eq!(CROPS.len(), 92);
     assert_eq!(POT_INTERACTIONS.len(), 6);
     assert_eq!(
         POT_BLOCK_PATHS
@@ -455,4 +455,201 @@ fn fake_host_sapling_grows_harvests_syncs_clears_and_exports_to_chest() {
     assert_eq!(cleared_tag.get(&"bp_soil".into()), Some(&Tag::String("".into())));
     assert_eq!(cleared_tag.get(&"bp_crop".into()), Some(&Tag::String("".into())));
     assert_eq!(cleared_tag.get(&"bp_valid".into()), Some(&Tag::Int(0)));
+}
+
+#[test]
+fn all_ten_sky_orchards_saplings_lookup_display_and_drops() {
+    use crate::catalog::{
+        SKY_ORCHARD_TIERS, crop_block_display_id_from_seed, sky_orchards_bonus_drops,
+    };
+    use crate::rules::crop_block_display;
+
+    assert_eq!(SKY_ORCHARD_TIERS.len(), 10);
+    let mut prev_ticks = 0;
+    for entry in SKY_ORCHARD_TIERS {
+        let seed = format!("sky_orchards:{}_sapling", entry.tier);
+        let acorn = format!("sky_orchards:{}_acorn", entry.tier);
+        let resin = format!("sky_orchards:{}_resin", entry.tier);
+
+        let crop = find_crop_by_seed(&seed).unwrap_or_else(|| panic!("missing {seed}"));
+        assert_eq!(crop.id, seed);
+        assert_eq!(crop.primary_drop, acorn);
+        assert_eq!(crop.grow_time, entry.grow_time);
+        assert!(
+            crop.grow_time >= 240 && crop.grow_time <= 480,
+            "{seed} grow_time out of 240..=480: {}",
+            crop.grow_time
+        );
+        assert!(crop.grow_time > prev_ticks, "{seed} should scale upward");
+        prev_ticks = crop.grow_time;
+
+        assert!(crop_accepts_soil(crop, "minecraft:dirt"));
+        assert!(crop_accepts_soil(crop, "minecraft:grass_block"));
+        assert!(crop_accepts_soil(crop, "minecraft:coarse_dirt"));
+        assert!(crop_accepts_soil(crop, "minecraft:podzol"));
+        assert!(!crop_accepts_soil(crop, "minecraft:sand"));
+
+        // Namespaced 3D display must NOT prepend `minecraft:`!
+        assert_eq!(crop_block_display_id_from_seed(&seed), seed);
+        assert_eq!(crop_block_display(&seed), (seed.clone(), None));
+
+        let bonus = sky_orchards_bonus_drops(crop.id).expect("bonus drops");
+        assert!(bonus.iter().any(|d| d.item_id == acorn && d.count == 1 && (d.chance - 0.75).abs() < 1e-6));
+        assert!(bonus.iter().any(|d| d.item_id == resin && d.count == 1 && (d.chance - 0.50).abs() < 1e-6));
+        assert!(bonus.iter().any(|d| d.item_id == seed && d.count == 1 && (d.chance - 0.10).abs() < 1e-6));
+        assert!(bonus.iter().any(|d| d.item_id == "minecraft:stick" && d.count == 1 && (d.chance - 0.50).abs() < 1e-6));
+    }
+
+    assert!(sky_orchards_bonus_drops("oak_sapling").is_none());
+    assert!(sky_orchards_bonus_drops("sky_orchards:unknown_sapling").is_none());
+}
+
+#[test]
+fn custom_crops_config_parsing_validation_and_resolution() {
+    use crate::catalog::{CropMatch, resolve_crop_by_seed};
+    use crate::config::parse_drop_spec;
+    use crate::rules::crop_block_display;
+
+    // Drop spec syntax variants + invalid inputs
+    let d1 = parse_drop_spec("mymod:berry").expect("bare item");
+    assert_eq!(d1.item_id, "mymod:berry");
+    assert_eq!(d1.count, 1);
+    assert!((d1.chance - 1.0).abs() < 1e-6);
+
+    let d2 = parse_drop_spec("mymod:berry:3").expect("item:count");
+    assert_eq!(d2.count, 3);
+    assert!((d2.chance - 1.0).abs() < 1e-6);
+
+    let d3 = parse_drop_spec("mymod:berry:2:0.25").expect("item:count:chance");
+    assert_eq!(d3.count, 2);
+    assert!((d3.chance - 0.25).abs() < 1e-6);
+
+    assert!(parse_drop_spec("no_namespace").is_none());
+    assert!(parse_drop_spec("bad:item:abc").is_none());
+    assert!(parse_drop_spec("bad:item:1:2:3").is_none());
+
+    let toml = r#"
+global_growth_modifier = 1.5
+
+[[custom_crops]]
+seed = "mymod:mystic_sapling"
+soil_categories = ["dirt", "sand"]
+growth_ticks = 300
+drops = ["mymod:mystic_acorn:2:1.0", "mymod:mystic_resin:1:0.5"]
+display_block = "mymod:mystic_bush"
+
+# Invalid entry: missing namespace in seed -> skipped
+[[custom_crops]]
+seed = "invalid_seed"
+soil_categories = ["dirt"]
+
+# Invalid entry: unknown soil category only -> skipped
+[[custom_crops]]
+seed = "mymod:orphan_crop"
+soil_categories = ["nonexistent_soil_cat"]
+
+# Minimal entry: defaults soil to SAPLING_SOILS, drops to seed, growth_ticks clamped
+[[custom_crops]]
+seed = "mymod:tiny_crop"
+growth_ticks = 5
+
+# Override existing built-in crop via config
+[[custom_crops]]
+seed = "sky_orchards:dirt_sapling"
+soil_categories = ["dirt"]
+growth_ticks = 100
+drops = ["minecraft:dirt:4:1.0"]
+"#;
+
+    let cfg = GameplayConfig::parse(toml);
+    assert!((cfg.global_growth_modifier - 1.5).abs() < 1e-6);
+    assert_eq!(cfg.custom_crops.len(), 3);
+
+    let mystic = resolve_crop_by_seed("mymod:mystic_sapling", &cfg.custom_crops).expect("mystic");
+    assert!(matches!(mystic, CropMatch::Custom(_)));
+    assert_eq!(mystic.grow_time(), 300);
+    assert!(mystic.accepts_soil("minecraft:dirt"));
+    assert!(mystic.accepts_soil("minecraft:sand"));
+    assert!(!mystic.accepts_soil("minecraft:soul_sand"));
+    assert_eq!(mystic.display_block(), "mymod:mystic_bush");
+    assert_eq!(crop_block_display(mystic.display_block()), ("mymod:mystic_bush".to_owned(), None));
+
+    let tiny = resolve_crop_by_seed("mymod:tiny_crop", &cfg.custom_crops).expect("tiny");
+    assert_eq!(tiny.grow_time(), 20); // clamped floor
+    assert!(tiny.accepts_soil("minecraft:dirt"));
+    assert_eq!(tiny.display_block(), "mymod:tiny_crop");
+
+    // Config override wins over built-in catalog
+    let overridden = resolve_crop_by_seed("sky_orchards:dirt_sapling", &cfg.custom_crops).expect("override");
+    assert!(matches!(overridden, CropMatch::Custom(_)));
+    assert_eq!(overridden.grow_time(), 100);
+}
+
+#[test]
+fn fake_host_sky_orchards_soft_fallback_without_sky_orchards_items() {
+    use mod_api::prelude::ItemsHost;
+    use mod_api::testing::FakeHost;
+    use mod_api::{
+        BlockEntityPart, BlockEntityTickEvent, BlockEntityTickReply, BlockEntityUpdateTagEvent,
+        Compound, Identifier, ItemStack, ModBlockEntity, ModBlockEntityView, ServerHost, Tag,
+    };
+
+    use crate::pot::{BotanyPotPart, apply_config_text};
+    use crate::rules::{SEED_SLOT, SLOT_COUNT, SOIL_SLOT};
+
+    // Ensure default config is active.
+    apply_config_text(DEFAULT_CONFIG_TOML);
+
+    let mut host = FakeHost::new();
+    // Register dirt, stick, and ONLY the sapling seed — intentionally omit sky_orchards:*_acorn/resin
+    // to verify soft item lookup never panics when Sky Orchards items are absent.
+    let ids = [
+        Identifier::parse("minecraft:dirt").unwrap(),
+        Identifier::parse("minecraft:stick").unwrap(),
+        Identifier::parse("sky_orchards:dirt_sapling").unwrap(),
+    ];
+    host.registries.resolve_items(ids).unwrap();
+
+    let key = |h: &FakeHost, name: &str| h.item_key(&Identifier::parse(name).unwrap()).unwrap();
+    let dirt = ItemStack::new(key(&host, "minecraft:dirt"), 1).unwrap();
+    let sapling = ItemStack::new(key(&host, "sky_orchards:dirt_sapling"), 1).unwrap();
+
+    let level = host.level.level();
+    let pot_pos = [1, 64, 1];
+    host.level.set_block(pot_pos, "botanypots:terracotta_hopper_botany_pot");
+
+    let mut pot_entity = ModBlockEntity::new(
+        "botanypots:terracotta_hopper_botany_pot".to_owned(),
+        Default::default(),
+    );
+    pot_entity.items = vec![None; SLOT_COUNT];
+    pot_entity.items[SOIL_SLOT] = Some(dirt);
+    pot_entity.items[SEED_SLOT] = Some(sapling);
+
+    let part = BotanyPotPart;
+    for _ in 0..245 {
+        let mut reply = BlockEntityTickReply::Unchanged;
+        let server: &mut dyn ServerHost = &mut host;
+        let mut ev = BlockEntityTickEvent {
+            pos: pot_pos,
+            entity: ModBlockEntityView::new(&mut pot_entity),
+            reply: &mut reply,
+        };
+        part.block_entity_tick(server, &mut ev);
+    }
+
+    assert_eq!(pot_entity.data.get(1).copied(), Some(240));
+    let tag: Compound = {
+        let mut ev = BlockEntityUpdateTagEvent {
+            pos: pot_pos,
+            level,
+            entity: &pot_entity,
+        };
+        part.block_entity_update_tag(&mut ev).expect("update tag")
+    };
+    assert_eq!(
+        tag.get(&"bp_crop".into()),
+        Some(&Tag::String("sky_orchards:dirt_sapling".into()))
+    );
+    assert_eq!(tag.get(&"bp_valid".into()), Some(&Tag::Int(1)));
 }
