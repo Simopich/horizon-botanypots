@@ -1,6 +1,6 @@
 [package]
 name = "botanypots"
-version = "0.2.9"
+version = "0.2.10"
 edition = "2024"
 license = "LGPL-2.1-only"
 description = "Faithful Rust/Horizon port of Botany Pots 21.1.44 (LGPL-2.1-only) — Desktop, Android, and iOS-ready dual-target crate."
