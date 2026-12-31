@@ -326,6 +326,42 @@ impl BotanyPotPart {
         }
     }
 
+    fn write_open_waila_nbt(
+        nbt: &mut Compound,
+        soil: Option<&str>,
+        crop: Option<&str>,
+        growth: i32,
+        required: i32,
+        valid: bool,
+        is_waxed: bool,
+    ) {
+        let mut ow = Compound::new();
+        let mut lines = Vec::new();
+        if let Some(s) = soil {
+            lines.push(Tag::String(format!("Soil: {s}").as_str().into()));
+        }
+        if let Some(c) = crop {
+            lines.push(Tag::String(format!("Crop: {c}").as_str().into()));
+        }
+        if crop.is_some() && !valid && !is_waxed {
+            lines.push(Tag::String("Incompatible soil".into()));
+        } else if is_waxed {
+            lines.push(Tag::String("Growth: Frozen (Waxed)".into()));
+        }
+        if !lines.is_empty() {
+            ow.insert("lines".into(), Tag::List(lines));
+        }
+        if !is_waxed && valid && required > 0 {
+            let mut bar = Compound::new();
+            bar.insert("label".into(), Tag::String("Growth".into()));
+            bar.insert("value".into(), Tag::Int(growth.clamp(0, required)));
+            bar.insert("max".into(), Tag::Int(required));
+            bar.insert("color".into(), Tag::String("#4CAF50".into()));
+            ow.insert("bar".into(), Tag::Compound(bar));
+        }
+        nbt.insert("open_waila".into(), Tag::Compound(ow));
+    }
+
     fn resolve_pot_type_in_tick(host: &dyn ServerHost, pos: [i32; 3], entity_id: &str) -> PotType {
         #[cfg(not(test))]
         {
@@ -958,6 +994,15 @@ impl BlockEntityPart for BotanyPotPart {
                 .entity
                 .nbt
                 .insert(NBT_REQUIRED.into(), Tag::Int(required.max(0)));
+            Self::write_open_waila_nbt(
+                &mut event.entity.nbt,
+                soil_id.as_deref(),
+                next_crop.as_deref(),
+                growth_now,
+                required.max(0),
+                valid_pair,
+                pot_type.is_waxed(),
+            );
         }
         *event.reply = if event.entity.data != before || outcome.harvested || render_ids_changed {
             if stage_changed || render_ids_changed {
